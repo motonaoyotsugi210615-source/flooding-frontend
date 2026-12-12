@@ -30,13 +30,20 @@ export type Account = {
   location?: RegisteredLocation
 }
 
-type StoredAccount = Account & {
-  salt: string
-  passwordHash: string
+/** Per-account app state stored by the backend (`/api/account/data`). */
+export type AccountData = {
+  downloads: string[]
+  checked: string[]
+  customItems: Record<string, string[]>
+  notifications: boolean
 }
 
-const ACCOUNTS_KEY = "floodguard.demo.accounts.v1"
-const SESSION_KEY = "floodguard.demo.session.v1"
+// Override with VITE_API_URL (e.g. http://localhost:8787 for a local backend).
+const API_URL = (
+  import.meta.env.VITE_API_URL || "https://flooding-backend.onrender.com"
+).replace(/\/$/, "")
+
+const SESSION_KEY = "mizualert.session.v2"
 const demoAccount: Account = {
   id: "demo",
   name: "Aoi Sato",
@@ -44,122 +51,125 @@ const demoAccount: Account = {
   username: "aoi.sato",
   profile: "standard",
 }
-const SESSION_DURATION = 7 * 24 * 60 * 60 * 1000
 
-function getAccounts(): StoredAccount[] {
-  const value: unknown = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "[]")
-  if (
-    !Array.isArray(value) ||
-    !value.every(
-      (account) =>
-        account &&
-        typeof account.id === "string" &&
-        typeof account.name === "string" &&
-        typeof account.email === "string" &&
-        (typeof account.username === "string" ||
-          typeof account.username === "undefined") &&
-        (typeof account.profile === "undefined" ||
-          account.profile === "standard" ||
-          account.profile === "accessibility" ||
-          account.profile === "senior" ||
-          account.profile === "kids") &&
-        typeof account.salt === "string" &&
-        typeof account.passwordHash === "string",
-    )
-  )
-    throw new Error(
-      "Your local demo accounts could not be read. Please try a different browser.",
-    )
-  return value.map((account) => ({
-    ...account,
-    username:
-      account.username ||
-      account.email.split("@")[0].replace(/[^a-z0-9._]/gi, "") ||
-      `member-${account.id.slice(0, 6)}`,
-    profile:
-      normalizeProfile(account.profile),
-  }))
+/**
+ * The session is stored in localStorage ("keep me signed in") or
+ * sessionStorage. A real account keeps its API token; the demo account is
+ * entirely local and keeps only its profile choice.
+ */
+type StoredSession =
+  | { kind: "api"; token: string }
+  | { kind: "demo"; profile: AccountProfile }
+
+function readStoredSession(): { session: StoredSession; storage: Storage } | null {
+  for (const storage of [sessionStorage, localStorage]) {
+    try {
+      const raw = storage.getItem(SESSION_KEY)
+      if (!raw) continue
+      const session: unknown = JSON.parse(raw)
+      if (!session || typeof session !== "object" || !("kind" in session)) continue
+      if (session.kind === "api" && "token" in session && typeof session.token === "string")
+        return { session: { kind: "api", token: session.token }, storage }
+      if (session.kind === "demo")
+        return {
+          session: {
+            kind: "demo",
+            profile: normalizeProfile("profile" in session ? session.profile : undefined),
+          },
+          storage,
+        }
+    } catch {
+      // Ignore unreadable sessions; the user will be asked to sign in again.
+    }
+  }
+  return null
 }
 
-function publicAccount(account: Account): Account {
-  return {
-    id: account.id,
-    name: account.name,
-    email: account.email,
-    username: account.username,
-    profile: account.profile,
-    locationConsent: account.locationConsent,
-    location: account.location,
+function storeSession(session: StoredSession, remember: boolean) {
+  const storage = remember ? localStorage : sessionStorage
+  storage.setItem(SESSION_KEY, JSON.stringify(session))
+  ;(remember ? sessionStorage : localStorage).removeItem(SESSION_KEY)
+}
+
+function clearSession() {
+  for (const storage of [sessionStorage, localStorage]) {
+    try {
+      storage.removeItem(SESSION_KEY)
+    } catch {
+      // Storage may be unavailable; there is nothing left to clear.
+    }
   }
 }
 
-async function hashPassword(password: string, salt: string) {
-  if (!globalThis.crypto?.subtle)
-    throw new Error(
-      "Account creation requires a secure browser connection (HTTPS).",
-    )
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  )
-  const hash = await crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt: new TextEncoder().encode(salt),
-      iterations: 100000,
-      hash: "SHA-256",
-    },
-    key,
-    256,
-  )
-  return Array.from(new Uint8Array(hash), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("")
+function currentToken() {
+  const stored = readStoredSession()
+  return stored?.session.kind === "api" ? stored.session.token : null
 }
 
-function saveSession(account: Account, remember: boolean) {
-  const session = JSON.stringify({
-    id: account.id,
-    profile: account.profile,
-    expiresAt: Date.now() + SESSION_DURATION,
-  })
-  const storage = remember ? localStorage : sessionStorage
-  storage.setItem(SESSION_KEY, session)
-  ;(remember ? sessionStorage : localStorage).removeItem(SESSION_KEY)
-  return publicAccount(account)
+export class ApiError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
 }
 
-export function readSession(): Account | null {
+async function api<T>(
+  path: string,
+  {
+    method = "GET",
+    body,
+    token,
+  }: { method?: string; body?: unknown; token?: string | null } = {},
+): Promise<T> {
+  let response: Response
   try {
-    const raw =
-      sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY)
-    if (!raw) return null
-    const session: unknown = JSON.parse(raw)
-    if (
-      !session ||
-      typeof session !== "object" ||
-      !("id" in session) ||
-      !("expiresAt" in session) ||
-      typeof session.id !== "string" ||
-      typeof session.expiresAt !== "number" ||
-      session.expiresAt < Date.now()
+    response = await fetch(`${API_URL}/api${path}`, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(
+      "We couldn’t reach the MizuAlert server. Check your connection and try again.",
+      0,
     )
-      return null
-    const profile =
-      session &&
-      typeof session === "object" &&
-      "profile" in session &&
-      (session.profile === "accessibility" ||
-        session.profile === "senior" ||
-        session.profile === "kids")
-        ? session.profile
-        : "standard"
-    if (session.id === "demo") return { ...demoAccount, profile }
-    const account = getAccounts().find((account) => account.id === session.id)
-    return account ? publicAccount({ ...account, profile: normalizeProfile(profile) }) : null
+  }
+  if (response.status === 204) return undefined as T
+  const data: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const message =
+      data && typeof data === "object" && "error" in data && typeof data.error === "string"
+        ? data.error
+        : "Something went wrong. Please try again."
+    if (response.status === 401) clearSession()
+    throw new ApiError(message, response.status)
+  }
+  return data as T
+}
+
+function toAccount(account: Account): Account {
+  return { ...account, profile: normalizeProfile(account.profile) }
+}
+
+/**
+ * Restores the signed-in account on page load. Returns null when there is no
+ * session or it has expired. If the server can't be reached the stored token is
+ * kept, so a later reload can still restore it.
+ */
+export async function restoreSession(): Promise<Account | null> {
+  const stored = readStoredSession()
+  if (!stored) return null
+  if (stored.session.kind === "demo")
+    return { ...demoAccount, profile: stored.session.profile }
+  try {
+    const { account } = await api<{ account: Account }>("/auth/me", {
+      token: stored.session.token,
+    })
+    return toAccount(account)
   } catch {
     return null
   }
@@ -186,37 +196,15 @@ export async function createAccount(
     )
   if (password.length < 8)
     throw new Error("Your password needs at least 8 characters.")
-  const accounts = getAccounts()
-  if (accounts.some((account) => account.email === email))
-    throw new Error(
-      "An account with this email already exists on this browser. Please sign in instead.",
-    )
-  if (accounts.some((account) => account.username === username))
-    throw new Error(
-      "This username is already in use on this browser. Please choose another.",
-    )
-  const salt = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("")
-  const account: StoredAccount = {
-    id: crypto.randomUUID(),
-    name,
-    email,
-    username,
-    profile,
-    locationConsent: "pending",
-    salt,
-    passwordHash: await hashPassword(password, salt),
-  }
-  // Local prototype only: never store plaintext passwords or use this as a security boundary.
-  const currentAccounts = getAccounts()
-  if (currentAccounts.some((existing) => existing.email === email))
-    throw new Error("This email was just registered. Please sign in instead.")
-  localStorage.setItem(
-    ACCOUNTS_KEY,
-    JSON.stringify([...currentAccounts, account]),
+  const { account, token } = await api<{ account: Account; token: string }>(
+    "/auth/register",
+    {
+      method: "POST",
+      body: { name, username, email, password, profile, remember },
+    },
   )
-  return saveSession(account, remember)
+  storeSession({ kind: "api", token }, remember)
+  return toAccount(account)
 }
 
 export async function signIn(
@@ -224,85 +212,76 @@ export async function signIn(
   password: string,
   remember: boolean,
 ): Promise<Account> {
-  identifier = identifier.trim().toLowerCase().replace(/^@/, "")
-  const account = getAccounts().find(
-    (account) =>
-      account.email === identifier || account.username === identifier,
+  const { account, token } = await api<{ account: Account; token: string }>(
+    "/auth/login",
+    {
+      method: "POST",
+      body: { identifier: identifier.trim(), password, remember },
+    },
   )
-  if (
-    !account ||
-    (await hashPassword(password, account.salt)) !== account.passwordHash
-  ) {
-    throw new Error(
-      "Email, username, or password doesn’t match. Use an account created on this browser, or explore the demo.",
-    )
-  }
-  return saveSession(account, remember)
+  storeSession({ kind: "api", token }, remember)
+  return toAccount(account)
 }
 
-export function updateAccountProfile(
+export async function updateAccountProfile(
   account: Account,
   profile: AccountProfile,
-): Account {
-  const updatedAccount = { ...account, profile }
-  if (account.id !== "demo") {
-    const accounts = getAccounts().map((storedAccount) =>
-      storedAccount.id === account.id
-        ? { ...storedAccount, profile }
-        : storedAccount,
-    )
-    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts))
+): Promise<Account> {
+  if (account.id === "demo") {
+    const stored = readStoredSession()
+    if (stored?.session.kind === "demo")
+      stored.storage.setItem(SESSION_KEY, JSON.stringify({ kind: "demo", profile }))
+    return { ...account, profile }
   }
-
-  for (const storage of [sessionStorage, localStorage]) {
-    const rawSession = storage.getItem(SESSION_KEY)
-    if (!rawSession) continue
-    try {
-      const session: unknown = JSON.parse(rawSession)
-      if (
-        session &&
-        typeof session === "object" &&
-        "id" in session &&
-        session.id === account.id
-      ) {
-        storage.setItem(SESSION_KEY, JSON.stringify({ ...session, profile }))
-      }
-    } catch {
-      // Keep the account profile updated even if a stale session is malformed.
-    }
-  }
-  return updatedAccount
+  const result = await api<{ account: Account }>("/auth/profile", {
+    method: "PATCH",
+    body: { profile },
+    token: currentToken(),
+  })
+  return toAccount(result.account)
 }
 
-export function updateAccountLocation(
+export async function updateAccountLocation(
   account: Account,
   locationConsent: LocationConsent,
   location?: RegisteredLocation,
-): Account {
-  const updatedAccount: Account = {
-    ...account,
-    locationConsent,
-    location: location ?? account.location,
-  }
-  if (account.id !== "demo") {
-    const accounts = getAccounts().map((storedAccount) =>
-      storedAccount.id === account.id
-        ? {
-            ...storedAccount,
-            locationConsent,
-            location: updatedAccount.location,
-          }
-        : storedAccount,
-    )
-    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts))
-  }
-  return updatedAccount
+): Promise<Account> {
+  if (account.id === "demo")
+    return { ...account, locationConsent, location: location ?? account.location }
+  const result = await api<{ account: Account }>("/auth/location", {
+    method: "PATCH",
+    body: { locationConsent, ...(location ? { location } : {}) },
+    token: currentToken(),
+  })
+  return toAccount(result.account)
+}
+
+export async function loadAccountData(): Promise<AccountData> {
+  const { data } = await api<{ data: AccountData }>("/account/data", {
+    token: currentToken(),
+  })
+  return data
+}
+
+export async function saveAccountData(
+  data: Partial<AccountData>,
+): Promise<AccountData> {
+  const result = await api<{ data: AccountData }>("/account/data", {
+    method: "PUT",
+    body: data,
+    token: currentToken(),
+  })
+  return result.data
 }
 
 export function enterDemo(): Account {
-  return saveSession(demoAccount, false)
+  storeSession({ kind: "demo", profile: demoAccount.profile }, false)
+  return { ...demoAccount }
 }
+
 export function signOut() {
-  localStorage.removeItem(SESSION_KEY)
-  sessionStorage.removeItem(SESSION_KEY)
+  const token = currentToken()
+  clearSession()
+  // Revoke the session on the server; the user is signed out locally either way.
+  if (token) api("/auth/logout", { method: "POST", token }).catch(() => {})
 }

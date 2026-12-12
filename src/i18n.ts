@@ -3,8 +3,9 @@ export type Language = "en" | "ja"
 const japanese: Record<string, string> = {
   "Share your location?": "位置情報を共有しますか？",
   "Get alerts for where you are": "現在地に合わせた警報を受け取る",
-  "MizuAlert uses your location to show nearby flood warnings, shelters, and evacuation routes. Your location is saved to your account on this browser only.":
-    "MizuAlertは位置情報を使って、周辺の浸水警報・避難所・避難ルートを表示します。位置情報はこのブラウザ上のアカウントにのみ保存されます。",
+  "MizuAlert uses your location to show nearby flood warnings, shelters, and evacuation routes. Your location is saved to your account.":
+    "MizuAlertは位置情報を使って、周辺の浸水警報・避難所・避難ルートを表示します。位置情報はアカウントに保存されます。",
+  "Loading your account…": "アカウントを読み込んでいます…",
   "Allow location access": "位置情報の利用を許可",
   "Finding your location…": "現在地を取得しています…",
   "Not now": "今はしない",

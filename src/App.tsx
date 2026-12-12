@@ -15,13 +15,17 @@ import {
 import type { ReactNode } from "react"
 import AuthPage from "./AuthPage"
 import {
-  readSession,
+  ApiError,
+  loadAccountData,
+  restoreSession,
+  saveAccountData,
   signOut,
   updateAccountLocation,
   updateAccountProfile,
 } from "./auth"
 import type {
   Account,
+  AccountData,
   AccountProfile,
   LocationConsent,
   RegisteredLocation,
@@ -756,15 +760,38 @@ function Modal({
 }
 
 export default function App() {
-  const [account, setAccount] = useState<Account | null>(readSession)
+  // undefined while the saved session is being checked with the server.
+  const [account, setAccount] = useState<Account | null | undefined>(undefined)
   const [language, setLanguage] = useState<Language>(readLanguage)
   useEffect(() => {
     document.title = "MizuAlert"
+  }, [])
+  useEffect(() => {
+    let active = true
+    restoreSession().then((restored) => {
+      if (active) setAccount(restored)
+    })
+    return () => {
+      active = false
+    }
   }, [])
   const changeLanguage = (next: Language) => {
     setLanguage(next)
     saveLanguage(next)
   }
+  // Apply the server's copy of the account, unless the user has since signed out.
+  const applyServerAccount = (updated: Account) =>
+    setAccount((current) => (current?.id === updated.id ? updated : current))
+  const handleSyncError = (error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) setAccount(null)
+    else console.error("Could not save account changes:", error)
+  }
+  if (account === undefined)
+    return (
+      <div className="app-loading" role="status">
+        {translate(language, "Loading your account…")}
+      </div>
+    )
   if (!account)
     return (
       <AuthPage
@@ -779,16 +806,26 @@ export default function App() {
       account={account}
       language={language}
       onLanguageChange={changeLanguage}
-      onProfileChange={(profile) =>
-        setAccount((current) =>
-          current ? updateAccountProfile(current, profile) : current,
+      onProfileChange={(profile) => {
+        setAccount((current) => current && { ...current, profile })
+        updateAccountProfile(account, profile)
+          .then(applyServerAccount)
+          .catch(handleSyncError)
+      }}
+      onLocationChange={(consent, location) => {
+        setAccount(
+          (current) =>
+            current && {
+              ...current,
+              locationConsent: consent,
+              location: location ?? current.location,
+            },
         )
-      }
-      onLocationChange={(consent, location) =>
-        setAccount((current) =>
-          current ? updateAccountLocation(current, consent, location) : current,
-        )
-      }
+        updateAccountLocation(account, consent, location)
+          .then(applyServerAccount)
+          .catch(handleSyncError)
+      }}
+      onSessionExpired={() => setAccount(null)}
       onSignOut={() => {
         try {
           signOut()
@@ -806,6 +843,7 @@ function Dashboard({
   onLanguageChange,
   onProfileChange,
   onLocationChange,
+  onSessionExpired,
   onSignOut,
 }: {
   account: Account
@@ -816,6 +854,7 @@ function Dashboard({
     consent: LocationConsent,
     location?: RegisteredLocation,
   ) => void
+  onSessionExpired: () => void
   onSignOut: () => void
 }) {
   const t = (text: string) => translate(language, text)
@@ -1006,6 +1045,62 @@ function Dashboard({
       // Notification preference remains active for the current session.
     }
   }, [account.id, notifications])
+  // Keep the checklist, offline areas and alert preference in sync with the
+  // account on the server. The localStorage copies above let the dashboard show
+  // something right away; the server's copy replaces them once it arrives, and
+  // nothing is saved to the server until then so stale local data can't
+  // overwrite it. The demo account stays local.
+  const syncedData = useRef<string | null>(null)
+  useEffect(() => {
+    if (account.id === "demo") return
+    let active = true
+    loadAccountData()
+      .then((data) => {
+        if (!active) return
+        const synced: AccountData = {
+          downloads: data.downloads,
+          checked: data.checked,
+          customItems: data.customItems,
+          notifications:
+            data.notifications &&
+            "Notification" in window &&
+            Notification.permission === "granted",
+        }
+        syncedData.current = JSON.stringify(synced)
+        setDownloads(synced.downloads)
+        setChecked(synced.checked)
+        setCustomItems(synced.customItems)
+        setNotifications(synced.notifications)
+      })
+      .catch((error) => {
+        if (!active) return
+        if (error instanceof ApiError && error.status === 401) onSessionExpired()
+        else console.error("Could not load saved account data:", error)
+      })
+    return () => {
+      active = false
+    }
+    // onSessionExpired is recreated on every render; reload only per account.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account.id])
+  useEffect(() => {
+    if (account.id === "demo" || syncedData.current === null) return
+    const data: AccountData = { downloads, checked, customItems, notifications }
+    const serialized = JSON.stringify(data)
+    if (serialized === syncedData.current) return
+    const timer = window.setTimeout(() => {
+      saveAccountData(data)
+        .then(() => {
+          syncedData.current = serialized
+        })
+        .catch((error) => {
+          if (error instanceof ApiError && error.status === 401) onSessionExpired()
+          else console.error("Could not save account data:", error)
+        })
+    }, 600)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account.id, downloads, checked, customItems, notifications])
   useEffect(() => {
     if (
       !notifications ||
@@ -1267,7 +1362,11 @@ function Dashboard({
       <div className="offline-summary">
         <div>
           <strong>{downloads.length} of 3 areas available offline</strong>
-          <span>Saved securely in this browser for this demo account.</span>
+          <span>
+            {account.id === "demo"
+              ? "Saved in this browser for the demo account."
+              : "Your saved areas are synced to your account."}
+          </span>
         </div>
         <span>
           {downloads.reduce(
@@ -2608,7 +2707,7 @@ function Dashboard({
                 <h3>{t("Get alerts for where you are")}</h3>
                 <p>
                   {t(
-                    "MizuAlert uses your location to show nearby flood warnings, shelters, and evacuation routes. Your location is saved to your account on this browser only.",
+                    "MizuAlert uses your location to show nearby flood warnings, shelters, and evacuation routes. Your location is saved to your account.",
                   )}
                 </p>
               </div>
