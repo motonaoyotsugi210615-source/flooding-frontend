@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { divIcon, latLng } from "leaflet"
 import type { Map as LeafletMap } from "leaflet"
-import "leaflet/dist/leaflet.css"
+import "./leaflet.css"
 import {
   Circle,
   MapContainer,
