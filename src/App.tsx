@@ -1,4 +1,17 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { divIcon, latLng } from "leaflet"
+import type { Map as LeafletMap } from "leaflet"
+import "leaflet/dist/leaflet.css"
+import {
+  Circle,
+  MapContainer,
+  Marker,
+  Polygon,
+  Polyline,
+  ScaleControl,
+  TileLayer,
+  useMap,
+} from "react-leaflet"
 import type { ReactNode } from "react"
 import AuthPage from "./AuthPage"
 import {
@@ -184,6 +197,7 @@ type FamilyMember = {
   location: string
   status: string
   time: string
+  /** Latitude and longitude of the (demo) family member. */
   mapPosition?: [number, number]
 }
 const initialFamily: FamilyMember[] = [
@@ -202,7 +216,7 @@ const initialFamily: FamilyMember[] = [
     initials: "YS",
     color: "peach",
     location: "At home · 1.3 km away",
-    mapPosition: [385, 222],
+    mapPosition: [35.712, 139.878],
     status: "Safe",
     time: "5 min ago",
   },
@@ -212,7 +226,7 @@ const initialFamily: FamilyMember[] = [
     initials: "HS",
     color: "lavender",
     location: "Koiwa Daiichi Junior High · 1.9 km",
-    mapPosition: [602, 348],
+    mapPosition: [35.729, 139.884],
     status: "Safe",
     time: "12 min ago",
   },
@@ -222,7 +236,7 @@ const initialFamily: FamilyMember[] = [
     initials: "KS",
     color: "blue",
     location: "Funabori Station · 3.8 km away",
-    mapPosition: [305, 346],
+    mapPosition: [35.684, 139.864],
     status: "Awaiting check-in",
     time: "28 min ago",
   },
@@ -265,9 +279,84 @@ const japanDemoLocations = [
   "Koto, Tokyo",
   "Katsushika, Tokyo",
 ]
+const demoLocationCoordinates: Record<string, [number, number]> = {
+  "Edogawa, Tokyo": [35.7068, 139.8683],
+  "Koto, Tokyo": [35.673, 139.817],
+  "Katsushika, Tokyo": [35.7434, 139.8473],
+}
 
 function formatCoordinates({ latitude, longitude }: RegisteredLocation) {
   return `${Math.abs(latitude).toFixed(4)}° ${latitude >= 0 ? "N" : "S"}, ${Math.abs(longitude).toFixed(4)}° ${longitude >= 0 ? "E" : "W"}`
+}
+
+type LatLngTuple = [number, number]
+
+type MapUserPosition = {
+  latitude: number
+  longitude: number
+  accuracy?: number
+  isDevice: boolean
+}
+
+// Illustrative overlays placed on real coordinates around Edogawa, Tokyo.
+// The base map is real; the flood, shelter, traffic and family data are demo.
+const demoFloodZone: LatLngTuple[] = [
+  [35.745, 139.842],
+  [35.745, 139.862],
+  [35.72, 139.866],
+  [35.7, 139.864],
+  [35.68, 139.862],
+  [35.655, 139.858],
+  [35.64, 139.852],
+  [35.64, 139.836],
+  [35.66, 139.84],
+  [35.69, 139.846],
+  [35.72, 139.846],
+]
+const demoFloodWarningPoint: LatLngTuple = [35.716, 139.853]
+const demoShelter: LatLngTuple = [35.692, 139.887]
+const demoTrafficCongested: LatLngTuple[] = [
+  [35.706, 139.842],
+  [35.704, 139.86],
+  [35.701, 139.88],
+  [35.699, 139.9],
+]
+const demoTrafficClear: LatLngTuple[] = [
+  [35.69, 139.85],
+  [35.688, 139.87],
+  [35.686, 139.89],
+]
+const maxRouteDistanceMeters = 15000
+
+function escapeHtml(value: string) {
+  return value.replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character]!,
+  )
+}
+
+function formatDistance(meters: number, language: Language) {
+  const value =
+    meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`
+  return language === "ja"
+    ? `最寄りの避難所まで${value}`
+    : `${value} to the nearest evacuation shelter`
+}
+
+function MapViewSync({ center }: { center: LatLngTuple }) {
+  const map = useMap()
+  const [latitude, longitude] = center
+  useEffect(() => {
+    map.setView([latitude, longitude], Math.max(map.getZoom(), 14))
+  }, [map, latitude, longitude])
+  return null
 }
 
 function FloodMap({
@@ -278,6 +367,7 @@ function FloodMap({
   onStartEvacuation,
   language,
   locationLabel,
+  userPosition,
 }: {
   large?: boolean
   route?: boolean
@@ -286,9 +376,10 @@ function FloodMap({
   onStartEvacuation?: () => void
   language: Language
   locationLabel: string
+  userPosition: MapUserPosition
 }) {
   const t = (text: string) => translate(language, text)
-  const [zoom, setZoom] = useState(1)
+  const [map, setMap] = useState<LeafletMap | null>(null)
   const [layers, setLayers] = useState(true)
   const [trafficView, setTrafficView] = useState(false)
   const [selected, setSelected] = useState(false)
@@ -296,321 +387,183 @@ function FloodMap({
   const selectedMember = family.find(
     (member) => member.identifier === selectedFamily,
   )
+  const userLatLng: LatLngTuple = [userPosition.latitude, userPosition.longitude]
+  const shelterDistance = latLng(userLatLng).distanceTo(demoShelter)
+  const showRoute = route && shelterDistance <= maxRouteDistanceMeters
+
+  const youIcon = useMemo(
+    () =>
+      divIcon({
+        className: "map-you-icon",
+        html: `<span class="map-you-label">${
+          language === "ja" ? "現在地" : "You are here"
+        }</span><span class="map-you-dot"></span>`,
+        iconSize: [96, 54],
+        iconAnchor: [48, 41],
+      }),
+    [language],
+  )
+  const shelterIcon = useMemo(
+    () =>
+      divIcon({
+        className: "map-shelter-icon",
+        html: `<span class="map-shelter-pin"><svg width="14" height="14" viewBox="-7 -6 14 13" fill="none" stroke="white" stroke-width="1.5"><path d="m-6 0 6-5 6 5v6H-6Z"/><path d="M-1 6V2h3v4"/></svg></span><span class="map-shelter-label">${escapeHtml(
+          t("Evacuation shelter"),
+        )}</span>`,
+        iconSize: [120, 56],
+        iconAnchor: [60, 17],
+      }),
+    [language],
+  )
+  const warningIcon = useMemo(
+    () =>
+      divIcon({
+        className: "map-warning-icon",
+        html: `<span class="map-warning-pin"><svg width="16" height="14" viewBox="-8 -7 16 14"><path d="m0-7 8 13H-8L0-7Z" fill="#d89838"/><path d="M0-2v4m0 2h.01" stroke="white" stroke-width="1.5"/></svg></span>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+      }),
+    [],
+  )
+
+  function selectYou() {
+    setSelected((value) => !value)
+    setSelectedFamily(null)
+  }
+
   return (
     <div className={`flood-map ${large ? "large-map" : ""}`}>
-      <svg
-        viewBox="0 0 900 440"
-        preserveAspectRatio="xMidYMid slice"
-        className="map-art"
-        role="group"
-        aria-label="Illustrative Tokyo flood map showing an affected river area, your location, family locations, and an evacuation shelter"
+      <MapContainer
+        ref={setMap}
+        center={userLatLng}
+        zoom={14}
+        zoomControl={false}
+        scrollWheelZoom={large}
+        className="map-art leaflet-map"
+        aria-label="Flood map showing your location, a demo flood warning area, family locations, and an evacuation shelter"
       >
-        <defs>
-          <pattern
-            id="blocks"
-            width="74"
-            height="64"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(-15)"
-          >
-            <rect width="74" height="64" fill="#eaece5" />
-            <rect x="7" y="7" width="26" height="22" rx="2" fill="#e1e4dc" />
-            <rect x="40" y="7" width="26" height="22" rx="2" fill="#e2e5dd" />
-            <rect x="7" y="36" width="26" height="20" rx="2" fill="#e2e5dd" />
-            <rect x="40" y="36" width="26" height="20" rx="2" fill="#e0e4dc" />
-            <path
-              d="M0 0h74M0 32h74M0 64h74M0 0v64M37 0v64M74 0v64"
-              stroke="#fafbf7"
-              strokeWidth="5"
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        />
+        <ScaleControl position="bottomright" imperial={false} />
+        <MapViewSync center={userLatLng} />
+        {layers && (
+          <>
+            <Polygon
+              positions={demoFloodZone}
+              pathOptions={{
+                color: "#e1a252",
+                weight: 1.5,
+                dashArray: "6 5",
+                fillColor: "#f2c583",
+                fillOpacity: 0.39,
+              }}
             />
-          </pattern>
-          <pattern
-            id="flood-lines"
-            width="9"
-            height="9"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(35)"
-          >
-            <line
-              x1="0"
-              y1="0"
-              x2="0"
-              y2="9"
-              stroke="#eaa85b"
-              strokeWidth="2"
-              opacity=".25"
+            <Marker
+              position={demoFloodWarningPoint}
+              icon={warningIcon}
+              keyboard={false}
+              interactive={false}
             />
-          </pattern>
-          <filter id="pin-shadow">
-            <feDropShadow dx="0" dy="3" stdDeviation="5" floodOpacity=".15" />
-          </filter>
-        </defs>
-        <rect width="900" height="440" fill="url(#blocks)" />
-        <g
-          transform={`translate(${450 - 450 * zoom} ${220 - 220 * zoom}) scale(${zoom})`}
-        >
-          <path
-            d="M0 0h253l-9 70-74 26-59 64L0 183ZM620 0h280v63l-73 19-81-16-56-43ZM900 265l-96 25-22 92 54 58h64ZM299 287l74-9 52 47-26 70-91-6-39-54Z"
-            fill="#d7e2cd"
-          />
-          <path
-            d="M-40 276C88 285 163 235 241 186S341 154 429 166s122-46 224-51S813 138 940 64"
-            stroke="#d0e1ce"
-            strokeWidth="86"
-            fill="none"
-          />
-          {layers && (
-            <>
-              <path
-                d="M-30 225 83 225 174 185 262 126 362 119 436 130 511 99 652 80 779 85 908 13 937 94 803 164 668 168 576 178 499 216 419 212 338 202 290 221 195 278 82 313-30 316Z"
-                fill="#f2c583"
-                opacity=".39"
-              />
-              <path
-                d="M-30 225 83 225 174 185 262 126 362 119 436 130 511 99 652 80 779 85 908 13 937 94 803 164 668 168 576 178 499 216 419 212 338 202 290 221 195 278 82 313-30 316Z"
-                fill="url(#flood-lines)"
-                stroke="#e1a252"
-                strokeDasharray="6 5"
-                strokeWidth="1.5"
-              />
-            </>
-          )}
-          <path
-            d="M-40 276C88 285 163 235 241 186S341 154 429 166s122-46 224-51S813 138 940 64"
-            stroke="#a6cdd1"
-            strokeWidth="38"
-            fill="none"
-          />
-          {trafficView && (
-            <g opacity="0.85">
-              <path d="M70 102 190 160 318 120 470 142 610 82 750 90 839 136" stroke="#ef776f" strokeWidth="4" strokeDasharray="7 7" fill="none" />
-              <path d="M86 280 230 248 348 300 500 260 621 308 804 272" stroke="#1f80a9" strokeWidth="4" strokeDasharray="7 7" fill="none" />
-              <circle cx="210" cy="140" r="4" fill="#ef776f" />
-              <circle cx="610" cy="298" r="4" fill="#1f80a9" />
-            </g>
-          )}
-          <path
-            d="M-30 366 184 322 389 289 583 235 927 245M75-20 150 97 222 266 259 458M500-20 531 116 593 274 669 460M725-20 702 116 717 300 770 460"
-            fill="none"
-            stroke="#d4d6ce"
-            strokeWidth="14"
-          />
-          <path
-            d="M-30 366 184 322 389 289 583 235 927 245M75-20 150 97 222 266 259 458M500-20 531 116 593 274 669 460M725-20 702 116 717 300 770 460"
-            fill="none"
-            stroke="#fffefa"
-            strokeWidth="9"
-          />
-          <path
-            d="M-10 415 259 376 441 333 616 335 922 377"
-            fill="none"
-            stroke="#d6d5b6"
-            strokeWidth="15"
-          />
-          <path
-            d="M-10 415 259 376 441 333 616 335 922 377"
-            fill="none"
-            stroke="#f8f4d9"
-            strokeWidth="10"
-          />
-          <path
-            d="M343-20 340 107 366 204 401 306 445 450"
-            fill="none"
-            stroke="#d1d3c9"
-            strokeWidth="10"
-          />
-          <path
-            d="M343-20 340 107 366 204 401 306 445 450"
-            fill="none"
-            stroke="#fffdf7"
-            strokeWidth="6"
-          />
-          <g
-            fill="#7f897d"
-            fontFamily="Inter, sans-serif"
-            fontSize="10"
-            letterSpacing="1.2"
-          >
-            <text x="80" y="125">
-              KOIWA
-            </text>
-            <text x="426" y="70">
-              HIRAI
-            </text>
-            <text x="545" y="391">
-              FUNABORI
-            </text>
-            <text x="113" y="408">
-              KASAI
-            </text>
-            <text x="745" y="205">
-              KOMATSUGAWA
-            </text>
-          </g>
-          <g fill="#899285" fontFamily="Inter, sans-serif" fontSize="9">
-            <text x="303" y="340" transform="rotate(-12 303 340)">
-              Koiwa Ave
-            </text>
-            <text x="594" y="228" transform="rotate(2 594 228)">
-              Kuramaebashi St
-            </text>
-            <text x="64" y="322" transform="rotate(-13 64 322)">
-              Arakawa Riverside
-            </text>
-            <text x="677" y="302" transform="rotate(72 677 302)">
-              Funabori Ave
-            </text>
-            <text x="264" y="70">
-              Oshima Komatsugawa Park
-            </text>
-          </g>
-          <text
-            x="326"
-            y="172"
-            fill="#4d898e"
-            fontSize="11"
-            fontStyle="italic"
-            transform="rotate(5 326 172)"
-          >
-            Arakawa River
-          </text>
-          <g transform="translate(187 302)">
-            <rect
-              x="-10"
-              y="-8"
-              width="21"
-              height="16"
-              rx="4"
-              fill="white"
-              stroke="#d5d9d0"
+          </>
+        )}
+        {trafficView && (
+          <>
+            <Polyline
+              positions={demoTrafficCongested}
+              pathOptions={{ color: "#ef776f", weight: 4, dashArray: "7 7" }}
             />
-            <text textAnchor="middle" y="4" fontSize="9" fill="#778277">
-              5
-            </text>
-          </g>
-          {route && (
-            <path
-              d="M487 274 477 312 583 335 628 299 646 269"
-              fill="none"
-              stroke="#167b9e"
-              strokeWidth="5"
-              strokeDasharray="9 5"
+            <Polyline
+              positions={demoTrafficClear}
+              pathOptions={{ color: "#1f80a9", weight: 4, dashArray: "7 7" }}
             />
-          )}
-          <g transform="translate(647 269)" filter="url(#pin-shadow)">
-            <circle r="17" fill="#fff" />
-            <circle r="13" fill="#197b9c" />
-            <path
-              d="m-6 0 6-5 6 5v6H-6Z"
-              fill="none"
-              stroke="white"
-              strokeWidth="1.5"
+          </>
+        )}
+        {showRoute && (
+          <Polyline
+            positions={[userLatLng, demoShelter]}
+            pathOptions={{ color: "#167b9e", weight: 5, dashArray: "9 5" }}
+          />
+        )}
+        <Marker
+          position={demoShelter}
+          icon={shelterIcon}
+          title={t("Evacuation shelter")}
+          keyboard={false}
+          interactive={false}
+        />
+        {userPosition.isDevice && userPosition.accuracy !== undefined && (
+          <Circle
+            center={userLatLng}
+            radius={userPosition.accuracy}
+            pathOptions={{
+              color: "#438698",
+              weight: 1,
+              fillColor: "#6093a5",
+              fillOpacity: 0.12,
+            }}
+            interactive={false}
+          />
+        )}
+        <Marker
+          position={userLatLng}
+          icon={youIcon}
+          title="View your location details"
+          zIndexOffset={1000}
+          eventHandlers={{ click: selectYou }}
+        />
+        {family
+          .filter((member) => member.mapPosition)
+          .map((member) => (
+            <Marker
+              key={member.identifier}
+              position={member.mapPosition!}
+              title={`${member.name}, ${member.location}, ${member.status}. View location details`}
+              icon={divIcon({
+                className: "family-map-marker",
+                html: `<span class="family-map-pin ${
+                  selectedFamily === member.identifier ? "selected" : ""
+                }"><span class="avatar ${escapeHtml(member.color)}">${escapeHtml(
+                  member.initials,
+                )}${
+                  member.status === "Safe"
+                    ? '<span class="avatar-check">✓</span>'
+                    : '<span class="map-awaiting-dot"></span>'
+                }</span><span class="family-map-name">${escapeHtml(
+                  member.name.split(" ")[0],
+                )}</span></span>`,
+                iconSize: [80, 65],
+                iconAnchor: [40, 20],
+              })}
+              eventHandlers={{
+                click: () => {
+                  setSelected(false)
+                  setSelectedFamily(
+                    selectedFamily === member.identifier
+                      ? null
+                      : member.identifier,
+                  )
+                },
+              }}
             />
-            <path d="M-1 6V2h3v4" stroke="white" fill="none" />
-          </g>
-          <text
-            x="646"
-            y="302"
-            textAnchor="middle"
-            fontFamily="Inter, sans-serif"
-            fontSize="10"
-            fill="#245b73"
-          >
-            {t("Evacuation shelter")}
-          </text>
-          {layers && (
-            <g transform="translate(236 199)">
-              <circle r="14" fill="#fff9ee" stroke="#eac887" />
-              <path d="m0-7 8 13H-8L0-7Z" fill="#d89838" />
-              <path d="M0-2v4m0 2h.01" stroke="white" strokeWidth="1.5" />
-            </g>
-          )}
-          <g transform="translate(487 274)">
-            <circle r="31" fill="#6093a5" opacity=".13" />
-            <circle r="20" fill="#6093a5" opacity=".16" />
-            <circle r="9" fill="#438698" stroke="white" strokeWidth="3" />
-          </g>
-          <g transform="translate(447 228)" filter="url(#pin-shadow)">
-            <rect width="81" height="28" rx="7" fill="white" />
-            <text
-              x="40"
-              y="18"
-              textAnchor="middle"
-              fontFamily="Inter, sans-serif"
-              fontSize="10"
-              fill="#33443d"
-              fontWeight="600"
-            >
-              {language === "ja" ? "現在地" : "You are here"}
-            </text>
-            <path d="m35 27 5 6 5-6" fill="white" />
-          </g>
-          {family
-            .filter((member) => member.mapPosition)
-            .map((member) => (
-              <foreignObject
-                key={member.identifier}
-                x={member.mapPosition![0] - 40}
-                y={member.mapPosition![1] - 36}
-                width="80"
-                height="65"
-                className="family-map-marker"
-              >
-                <button
-                  className={`family-map-pin ${
-                    selectedFamily === member.identifier ? "selected" : ""
-                  }`}
-                  aria-label={`${member.name}, ${member.location}, ${member.status}. View location details`}
-                  aria-pressed={selectedFamily === member.identifier}
-                  onClick={() => {
-                    setSelected(false)
-                    setSelectedFamily(
-                      selectedFamily === member.identifier
-                        ? null
-                        : member.identifier,
-                    )
-                  }}
-                >
-                  <span className={`avatar ${member.color}`}>
-                    {member.initials}
-                    {member.status === "Safe" && (
-                      <span className="avatar-check">
-                        <Icon name="check" size={8} />
-                      </span>
-                    )}
-                    {member.status !== "Safe" && (
-                      <span className="map-awaiting-dot" />
-                    )}
-                  </span>
-                  <span className="family-map-name">
-                    {member.name.split(" ")[0]}
-                  </span>
-                </button>
-              </foreignObject>
-            ))}
-        </g>
-      </svg>
+          ))}
+      </MapContainer>
       <div className="map-location">
         <span className="live-dot" /> {locationLabel}{" "}
-        <span className="map-demo">{t("Demo map")}</span>
+        <span className="map-demo">{t("Demo flood data")}</span>
       </div>
       <div className="map-controls">
-        <button
-          aria-label="Zoom in"
-          onClick={() => setZoom(Math.min(zoom + 0.2, 1.8))}
-        >
+        <button aria-label="Zoom in" onClick={() => map?.zoomIn()}>
           <Icon name="plus" size={17} />
         </button>
-        <button
-          aria-label="Zoom out"
-          onClick={() => setZoom(Math.max(zoom - 0.2, 1))}
-        >
+        <button aria-label="Zoom out" onClick={() => map?.zoomOut()}>
           <Icon name="minus" size={17} />
         </button>
         <button
           aria-label="Center on your location"
           onClick={() => {
-            setZoom(1)
+            map?.flyTo(userLatLng, 15, { duration: 0.6 })
             setSelected(true)
             setSelectedFamily(null)
           }}
@@ -675,13 +628,20 @@ function FloodMap({
       {selected && (
         <div className="location-popup">
           <strong>
-            {language === "ja" ? "デモ現在地" : "Your demo location"}
+            {userPosition.isDevice
+              ? t("Your current location")
+              : language === "ja"
+                ? "デモ現在地"
+                : "Your demo location"}
           </strong>
-          <span>
-            {language === "ja"
-              ? "浸水想定区域から1.3 km"
-              : "1.3 km from the affected area"}
-          </span>
+          {userPosition.isDevice && userPosition.accuracy !== undefined && (
+            <span>
+              {language === "ja"
+                ? `精度 ±${userPosition.accuracy} m`
+                : `Accurate to ±${userPosition.accuracy} m`}
+            </span>
+          )}
+          <span>{formatDistance(shelterDistance, language)}</span>
           <button onClick={onPlan}>
             {t("View evacuation options")} <Icon name="arrow" size={14} />
           </button>
@@ -694,14 +654,6 @@ function FloodMap({
           </button>
         </div>
       )}
-      <button
-        className="map-location-hit"
-        aria-label="View your location details"
-        onClick={() => {
-          setSelected(!selected)
-          setSelectedFamily(null)
-        }}
-      />
       {onStartEvacuation && (
         <button className="primary-button map-start-evacuation" onClick={onStartEvacuation}>
           {t("Start evacuation")}
@@ -722,9 +674,6 @@ function FloodMap({
           <i className="legend-family" /> {t("Family")}
         </span>
       </div>
-      <span className="map-scale">
-        500 m <i />
-      </span>
     </div>
   )
 }
@@ -907,6 +856,22 @@ function Dashboard({
   const [currentLocation, setCurrentLocation] = useState(
     registeredLocationLabel ?? japanDemoLocations[0],
   )
+  const demoCoordinates =
+    demoLocationCoordinates[currentLocation] ??
+    demoLocationCoordinates[japanDemoLocations[0]]
+  const mapUserPosition: MapUserPosition =
+    account.location && currentLocation === registeredLocationLabel
+      ? {
+          latitude: account.location.latitude,
+          longitude: account.location.longitude,
+          accuracy: account.location.accuracy,
+          isDevice: true,
+        }
+      : {
+          latitude: demoCoordinates[0],
+          longitude: demoCoordinates[1],
+          isDevice: false,
+        }
   const [locating, setLocating] = useState(false)
   const [locationError, setLocationError] = useState("")
   const [stage, setStage] = useState("Before a flood")
@@ -1708,6 +1673,7 @@ function Dashboard({
                     family={family}
                     language={language}
                     locationLabel={currentLocation}
+                    userPosition={mapUserPosition}
                     onPlan={() => setModal("route")}
                     onStartEvacuation={() => {
                       setRouteStarted(true)
@@ -1845,6 +1811,7 @@ function Dashboard({
                 family={family}
                 language={language}
                 locationLabel={currentLocation}
+                userPosition={mapUserPosition}
                 route={page === "Evacuation routes"}
                 onPlan={() => setModal("route")}
                 onStartEvacuation={() => {

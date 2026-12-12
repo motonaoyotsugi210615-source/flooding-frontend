@@ -179,6 +179,7 @@ const japanese: Record<string, string> = {
   "Not checked in": "未確認",
   "Marked safe": "無事を確認",
   "Demo map": "デモ地図",
+  "Demo flood data": "デモ浸水データ",
   "Evacuation shelter": "避難所",
   Family: "家族",
   Download: "ダウンロード",
