@@ -756,15 +756,34 @@ function Modal({
 }
 
 export default function App() {
-  const [account, setAccount] = useState<Account | null>(readSession)
+  const [account, setAccount] = useState<Account | null>(null)
+  const [restoringSession, setRestoringSession] = useState(true)
   const [language, setLanguage] = useState<Language>(readLanguage)
   useEffect(() => {
     document.title = "MizuAlert"
+    let active = true
+    readSession()
+      .then((current) => {
+        if (active) setAccount(current)
+      })
+      .finally(() => {
+        if (active) setRestoringSession(false)
+      })
+    return () => {
+      active = false
+    }
   }, [])
   const changeLanguage = (next: Language) => {
     setLanguage(next)
     saveLanguage(next)
   }
+  if (restoringSession)
+    return (
+      <main className="app-loading" aria-live="polite">
+        <div className="auth-welcome-icon"><Icon name="shield" /></div>
+        <p>Restoring your session…</p>
+      </main>
+    )
   if (!account)
     return (
       <AuthPage
@@ -779,22 +798,24 @@ export default function App() {
       account={account}
       language={language}
       onLanguageChange={changeLanguage}
-      onProfileChange={(profile) =>
-        setAccount((current) =>
-          current ? updateAccountProfile(current, profile) : current,
-        )
-      }
+      onProfileChange={async (profile) => {
+        if (!account) return
+        try {
+          const updated = await updateAccountProfile(account, profile)
+          setAccount(updated)
+        } catch (error) {
+          // Keep the current account visible if a profile request fails.
+          console.error(error)
+        }
+      }}
       onLocationChange={(consent, location) =>
         setAccount((current) =>
           current ? updateAccountLocation(current, consent, location) : current,
         )
       }
-      onSignOut={() => {
-        try {
-          signOut()
-        } finally {
-          setAccount(null)
-        }
+      onSignOut={async () => {
+        await signOut()
+        setAccount(null)
       }}
     />
   )

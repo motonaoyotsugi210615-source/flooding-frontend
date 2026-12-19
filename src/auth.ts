@@ -132,34 +132,25 @@ function saveSession(account: Account, remember: boolean) {
   return publicAccount(account)
 }
 
-export function readSession(): Account | null {
+export async function readSession(): Promise<Account | null> {
   try {
-    const raw =
-      sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY)
+    const data = await apiRequest<{ account: Account }>("/api/auth/me")
+    return publicAccount(data.account)
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("The account server is unavailable")) {
+      return readLocalDemoSession()
+    }
+  }
+  return readLocalDemoSession()
+}
+
+function readLocalDemoSession(): Account | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY)
     if (!raw) return null
-    const session: unknown = JSON.parse(raw)
-    if (
-      !session ||
-      typeof session !== "object" ||
-      !("id" in session) ||
-      !("expiresAt" in session) ||
-      typeof session.id !== "string" ||
-      typeof session.expiresAt !== "number" ||
-      session.expiresAt < Date.now()
-    )
-      return null
-    const profile =
-      session &&
-      typeof session === "object" &&
-      "profile" in session &&
-      (session.profile === "accessibility" ||
-        session.profile === "senior" ||
-        session.profile === "kids")
-        ? session.profile
-        : "standard"
-    if (session.id === "demo") return { ...demoAccount, profile }
-    const account = getAccounts().find((account) => account.id === session.id)
-    return account ? publicAccount({ ...account, profile: normalizeProfile(profile) }) : null
+    const session = JSON.parse(raw) as { id?: string; profile?: unknown; expiresAt?: number }
+    if (session.id !== "demo" || typeof session.expiresAt !== "number" || session.expiresAt < Date.now()) return null
+    return { ...demoAccount, profile: normalizeProfile(session.profile) }
   } catch {
     return null
   }
@@ -173,50 +164,11 @@ export async function createAccount(
   remember: boolean,
   profile: AccountProfile = "standard",
 ): Promise<Account> {
-  name = name.trim()
-  username = username.trim().toLowerCase().replace(/^@/, "")
-  email = email.trim().toLowerCase()
-  if (name.length < 2)
-    throw new Error("Please enter a name with at least two characters.")
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-    throw new Error("Please enter a valid email address.")
-  if (!/^[a-z0-9][a-z0-9._-]{2,23}$/.test(username))
-    throw new Error(
-      "Choose a username with 3–24 letters, numbers, dots, dashes, or underscores.",
-    )
-  if (password.length < 8)
-    throw new Error("Your password needs at least 8 characters.")
-  const accounts = getAccounts()
-  if (accounts.some((account) => account.email === email))
-    throw new Error(
-      "An account with this email already exists on this browser. Please sign in instead.",
-    )
-  if (accounts.some((account) => account.username === username))
-    throw new Error(
-      "This username is already in use on this browser. Please choose another.",
-    )
-  const salt = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("")
-  const account: StoredAccount = {
-    id: crypto.randomUUID(),
-    name,
-    email,
-    username,
-    profile,
-    locationConsent: "pending",
-    salt,
-    passwordHash: await hashPassword(password, salt),
-  }
-  // Local prototype only: never store plaintext passwords or use this as a security boundary.
-  const currentAccounts = getAccounts()
-  if (currentAccounts.some((existing) => existing.email === email))
-    throw new Error("This email was just registered. Please sign in instead.")
-  localStorage.setItem(
-    ACCOUNTS_KEY,
-    JSON.stringify([...currentAccounts, account]),
-  )
-  return saveSession(account, remember)
+  const data = await apiRequest<{ account: Account }>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ name, username, email, password, remember, profile }),
+  })
+  return publicAccount(data.account)
 }
 
 export async function signIn(
@@ -224,54 +176,49 @@ export async function signIn(
   password: string,
   remember: boolean,
 ): Promise<Account> {
-  identifier = identifier.trim().toLowerCase().replace(/^@/, "")
-  const account = getAccounts().find(
-    (account) =>
-      account.email === identifier || account.username === identifier,
-  )
-  if (
-    !account ||
-    (await hashPassword(password, account.salt)) !== account.passwordHash
-  ) {
-    throw new Error(
-      "Email, username, or password doesn’t match. Use an account created on this browser, or explore the demo.",
-    )
-  }
-  return saveSession(account, remember)
+  const data = await apiRequest<{ account: Account }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ identifier, password, remember }),
+  })
+  return publicAccount(data.account)
 }
 
-export function updateAccountProfile(
+export async function updateAccountProfile(
   account: Account,
   profile: AccountProfile,
-): Account {
-  const updatedAccount = { ...account, profile }
-  if (account.id !== "demo") {
-    const accounts = getAccounts().map((storedAccount) =>
-      storedAccount.id === account.id
-        ? { ...storedAccount, profile }
-        : storedAccount,
-    )
-    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts))
+): Promise<Account> {
+  if (account.id === "demo") {
+    const updatedAccount = { ...account, profile }
+    for (const storage of [sessionStorage, localStorage]) {
+      const rawSession = storage.getItem(SESSION_KEY)
+      if (!rawSession) continue
+      try {
+        const session = JSON.parse(rawSession) as Record<string, unknown>
+        if (session.id === account.id) {
+          storage.setItem(SESSION_KEY, JSON.stringify({ ...session, profile }))
+        }
+      } catch {
+        // Keep the demo account usable if stale session data is malformed.
+      }
+    }
+    return updatedAccount
   }
 
-  for (const storage of [sessionStorage, localStorage]) {
-    const rawSession = storage.getItem(SESSION_KEY)
-    if (!rawSession) continue
-    try {
-      const session: unknown = JSON.parse(rawSession)
-      if (
-        session &&
-        typeof session === "object" &&
-        "id" in session &&
-        session.id === account.id
-      ) {
-        storage.setItem(SESSION_KEY, JSON.stringify({ ...session, profile }))
-      }
-    } catch {
-      // Keep the account profile updated even if a stale session is malformed.
-    }
+  const data = await apiRequest<{ account: Account }>("/api/auth/profile", {
+    method: "PATCH",
+    body: JSON.stringify({ profile }),
+  })
+  return publicAccount(data.account)
+}
+
+export async function signOut(): Promise<void> {
+  localStorage.removeItem(SESSION_KEY)
+  sessionStorage.removeItem(SESSION_KEY)
+  try {
+    await apiRequest("/api/auth/logout", { method: "POST", body: "{}" })
+  } catch {
+    // Local sign-out still succeeds if the account server is unreachable.
   }
-  return updatedAccount
 }
 
 export function updateAccountLocation(
@@ -302,7 +249,30 @@ export function updateAccountLocation(
 export function enterDemo(): Account {
   return saveSession(demoAccount, false)
 }
-export function signOut() {
-  localStorage.removeItem(SESSION_KEY)
-  sessionStorage.removeItem(SESSION_KEY)
+
+const API_BASE_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "")
+
+async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      credentials: "include",
+      headers: {
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...options.headers,
+      },
+    })
+  } catch {
+    throw new Error("The account server is unavailable. Start the backend or explore the demo.")
+  }
+
+  const data = await response.json().catch(() => null) as
+    | { account?: Account; error?: string }
+    | null
+
+  if (!response.ok) {
+    throw new Error(data?.error || "The account server could not complete your request.")
+  }
+  return data as T
 }
