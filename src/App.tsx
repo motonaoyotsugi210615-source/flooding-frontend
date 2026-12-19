@@ -482,6 +482,7 @@ function FloodMap({
         ref={setMap}
         center={userLatLng}
         zoom={14}
+        maxZoom={19}
         zoomControl={false}
         scrollWheelZoom={large}
         className="map-art leaflet-map"
@@ -490,10 +491,14 @@ function FloodMap({
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          maxZoom={19}
         />
         {radarVisible && radarHost && radarFrames[radarFrame] && (
           <TileLayer
             key={radarFrames[radarFrame].time}
+            // RainViewer stops at z7. Leaflet scales those tiles over the street map.
+            maxNativeZoom={7}
+            maxZoom={19}
             attribution='<a href="https://www.rainviewer.com/" target="_blank" rel="noreferrer">Weather data by RainViewer</a>'
             url={`${radarHost}${radarFrames[radarFrame].path}/256/{z}/{x}/{y}/2/1_1.png`}
             opacity={0.72}
