@@ -388,6 +388,11 @@ function FloodMap({
   const [trafficView, setTrafficView] = useState(false)
   const [selected, setSelected] = useState(false)
   const [selectedFamily, setSelectedFamily] = useState<string | null>(null)
+  const [radarFrames, setRadarFrames] = useState<Array<{ time: number; path: string }>>([])
+  const [radarHost, setRadarHost] = useState("")
+  const [radarFrame, setRadarFrame] = useState(0)
+  const [radarVisible, setRadarVisible] = useState(true)
+  const [radarError, setRadarError] = useState(false)
   const selectedMember = family.find(
     (member) => member.identifier === selectedFamily,
   )
@@ -430,6 +435,41 @@ function FloodMap({
     [],
   )
 
+  useEffect(() => {
+    let cancelled = false
+    const loadRadar = async () => {
+      try {
+        const response = await fetch("https://api.rainviewer.com/public/weather-maps.json", {
+          cache: "no-store",
+        })
+        if (!response.ok) throw new Error("Radar unavailable")
+        const data = (await response.json()) as {
+          host?: string
+          radar?: {
+            past?: Array<{ time: number; path: string }>
+            nowcast?: Array<{ time: number; path: string }>
+          }
+        }
+        if (cancelled) return
+        const frames = [...(data.radar?.past ?? []), ...(data.radar?.nowcast ?? [])]
+          .filter((frame) => frame.time && frame.path)
+        if (!data.host || frames.length === 0) throw new Error("Radar frames unavailable")
+        setRadarHost(data.host)
+        setRadarFrames(frames)
+        setRadarFrame(frames.length - 1)
+        setRadarError(false)
+      } catch {
+        if (!cancelled) setRadarError(true)
+      }
+    }
+    loadRadar()
+    const refresh = window.setInterval(loadRadar, 5 * 60 * 1000)
+    return () => {
+      cancelled = true
+      window.clearInterval(refresh)
+    }
+  }, [])
+
   function selectYou() {
     setSelected((value) => !value)
     setSelectedFamily(null)
@@ -450,6 +490,15 @@ function FloodMap({
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
+        {radarVisible && radarHost && radarFrames[radarFrame] && (
+          <TileLayer
+            key={radarFrames[radarFrame].time}
+            attribution='<a href="https://www.rainviewer.com/" target="_blank" rel="noreferrer">Weather data by RainViewer</a>'
+            url={`${radarHost}${radarFrames[radarFrame].path}/256/{z}/{x}/{y}/2/1_1.png`}
+            opacity={0.72}
+            zIndex={350}
+          />
+        )}
         <ScaleControl position="bottomright" imperial={false} />
         <MapViewSync center={userLatLng} />
         {layers && (
@@ -553,6 +602,27 @@ function FloodMap({
             />
           ))}
       </MapContainer>
+      {radarFrames.length > 0 && radarVisible && (
+        <div className="radar-timeline" aria-label="RainViewer radar timeline">
+          {radarFrames.map((frame, index) => {
+            const label = new Date(frame.time * 1000).toLocaleTimeString(
+              language === "ja" ? "ja-JP" : "en-US",
+              { hour: "2-digit", minute: "2-digit", hour12: false },
+            )
+            return (
+              <button
+                key={frame.time}
+                type="button"
+                className={`radar-time ${index === radarFrame ? "active" : ""}`}
+                onClick={() => setRadarFrame(index)}
+                aria-label={`Radar frame ${label}`}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+      )}
       <div className="map-location">
         <span className="live-dot" /> {locationLabel}{" "}
         <span className="map-demo">{t("Demo flood data")}</span>
@@ -589,6 +659,14 @@ function FloodMap({
           onClick={() => setLayers(!layers)}
         >
           {t("Flood")}
+        </button>
+        <button
+          type="button"
+          className={radarVisible ? "active" : ""}
+          onClick={() => setRadarVisible((visible) => !visible)}
+          aria-pressed={radarVisible}
+        >
+          Rain
         </button>
       </div>
       <button
@@ -795,6 +873,11 @@ export default function App() {
   if (!account)
     return (
       <AuthPage
+        renderMap={(openDemo) => {
+          const [latitude, longitude] = demoLocationCoordinates[japanDemoLocations[0]]
+          return <FloodMap large family={[]} language={language} locationLabel={japanDemoLocations[0]}
+            userPosition={{ latitude, longitude, isDevice: false }} onPlan={openDemo} />
+        }}
         onAuthenticated={setAccount}
         renderIcon={(name) => <Icon name={name} />}
         language={language}

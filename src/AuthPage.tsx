@@ -1,3 +1,4 @@
+import "./welcome.css"
 import { useRef, useState } from "react"
 import type { FormEvent, ReactNode } from "react"
 import { createAccount, enterDemo, signIn } from "./auth"
@@ -5,15 +6,17 @@ import type { Account } from "./auth"
 import { translate } from "./i18n"
 import type { Language } from "./i18n"
 
-type AuthIcon = "shield" | "users" | "map" | "arrow" | "check"
+type AuthIcon = "shield" | "users" | "map" | "route" | "bell" | "arrow" | "check"
 
 export default function AuthPage({
   onAuthenticated,
   renderIcon,
+  renderMap,
   language,
   onLanguageChange,
 }: {
   onAuthenticated: (account: Account) => void
+  renderMap: (openDemo: () => void) => ReactNode
   renderIcon: (name: AuthIcon) => ReactNode
   language: Language
   onLanguageChange: (language: Language) => void
@@ -55,7 +58,14 @@ export default function AuthPage({
     try {
       const account =
         mode === "signup"
-          ? await createAccount(name, username, email, password, remember, profile)
+          ? await createAccount(
+              name,
+              username,
+              email,
+              password,
+              remember,
+              profile,
+            )
           : await signIn(email, password, remember)
       onAuthenticated(account)
     } catch (error) {
@@ -71,6 +81,153 @@ export default function AuthPage({
     }
   }
 
+  const [home, setHome] = useState(true)
+  const ja = language === "ja"
+  function openDemo() {
+    try {
+      onAuthenticated(enterDemo())
+      window.scrollTo(0, 0)
+    } catch {
+      setError(
+        ja
+          ? "ブラウザのストレージを許可してください。"
+          : "Allow site storage in your browser to open the demo.",
+      )
+    }
+  }
+  function openAccount(next: "signin" | "signup") {
+    switchMode(next)
+    setHome(false)
+    window.scrollTo(0, 0)
+  }
+  if (home)
+    return (
+      <div className="welcome" lang={language}>
+        <section className="river">
+          <header>
+            <div className="watermark">
+              <svg
+                width="37"
+                height="42"
+                viewBox="0 0 40 44"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#0964ed"
+                  d="M20 1C17 6 3 19 3 26a17 17 0 1 0 34 0C37 18 23 6 20 1"
+                />
+                <path
+                  fill="#54dcff"
+                  d="M4 24Q11 17 21 24T36 23Q35 38 20 38T4 24"
+                />
+                <path
+                  fill="white"
+                  d="M3 26Q10 20 19 26T37 24V28Q29 36 19 30T4 30Z"
+                />
+              </svg>
+              MizuAlert
+            </div>
+            <nav>
+              <a href="#flood-map">{ja ? "浸水マップ" : "Flood map"}</a>
+              <a href="#features">{ja ? "機能" : "Features"}</a>
+              <button onClick={openDemo}>
+                {ja ? "デモを見る" : "Try demo"}
+              </button>
+            </nav>
+            <div className="water-actions">
+              <button onClick={() => onLanguageChange(ja ? "en" : "ja")}>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                >
+                  <circle cx="12" cy="12" r="10" />
+                  <ellipse cx="12" cy="12" rx="4" ry="10" />
+                  <path d="M2 12H22" />
+                </svg>
+                {ja ? "English" : "日本語"}
+              </button>
+              <button
+                className="login-link"
+                onClick={() => openAccount("signin")}
+              >
+                {ja ? "ログイン" : "Sign in"}
+              </button>
+            </div>
+          </header>
+          <div className="river-copy">
+            <h1>
+              {ja ? "浸水リスクを知り、" : "Stay ahead of floods."}
+              <br />
+              <span>{ja ? "大切な人を守る。" : "Keep your family safe."}</span>
+            </h1>
+            <p>
+              {ja
+                ? "雨の動きを確認し、避難経路を調べ、家族の安否を共有できます。"
+                : "Track rainfall, plan evacuation routes, and check in with loved ones."}
+            </p>
+            <div className="river-links">
+              <button onClick={() => openAccount("signup")}>
+                {ja ? "はじめる" : "Get started"}
+                {renderIcon("arrow")}
+              </button>
+              <a href="#flood-map">
+                {renderIcon("map")}
+                {ja ? "マップを見る" : "Explore map"}
+              </a>
+            </div>
+          </div>
+        </section>
+        {error && (
+          <p role="alert" className="storage-warning">
+            {error}
+          </p>
+        )}
+        <section id="features">
+          {([
+            [
+              "bell",
+              ja ? "浸水警報" : "Flood alerts",
+              ja ? "地域のリスクを確認" : "Check local flood risk",
+            ],
+            [
+              "route",
+              ja ? "避難経路" : "Evacuation routes",
+              ja ? "近くの避難所を検索" : "Find nearby shelters",
+            ],
+            [
+              "users",
+              ja ? "家族の安否" : "Family check-ins",
+              ja ? "安否を共有" : "Share your safety status",
+            ],
+          ] as const).map(([icon, title, detail]) => (
+            <div key={icon}>
+              <span>{renderIcon(icon)}</span>
+              <div>
+                <strong>{title}</strong>
+                <p>{detail}</p>
+              </div>
+            </div>
+          ))}
+        </section>
+        <section id="flood-map">
+          <h2>{ja ? "浸水マップ" : "Flood map"}</h2>
+          <p>
+            {ja
+              ? "東京都江戸川区 · 浸水・避難所情報はシミュレーションです。"
+              : "Edogawa, Tokyo · Flood and shelter data are simulated."}
+          </p>
+          <div className="welcome-map">{renderMap(openDemo)}</div>
+          <button onClick={openDemo}>
+            {ja ? "デモを見る" : "Explore the demo"}
+            {renderIcon("arrow")}
+          </button>
+        </section>
+      </div>
+    )
   return (
     <div className="auth-shell">
       <aside className="auth-story">
@@ -251,6 +408,16 @@ export default function AuthPage({
       </aside>
       <main className="auth-main">
         <div className="auth-top-note">
+          <button
+            className="mr-4 text-blue-700"
+            onClick={() => {
+              setHome(true)
+              setError("")
+              window.scrollTo(0, 0)
+            }}
+          >
+            ← MizuAlert
+          </button>
           A little preparation. A lot of peace of mind.
         </div>
         <div className="auth-form-container">
@@ -411,7 +578,9 @@ export default function AuthPage({
                       className="text-input"
                       type={showPassword ? "text" : "password"}
                       value={confirmPassword}
-                      onChange={(event) => setConfirmPassword(event.target.value)}
+                      onChange={(event) =>
+                        setConfirmPassword(event.target.value)
+                      }
                       autoComplete="new-password"
                       placeholder="Enter your password again"
                       required
@@ -441,9 +610,13 @@ export default function AuthPage({
                         <button
                           key={option.value}
                           type="button"
-                          className={`auth-mode-option ${profile === option.value ? "selected" : ""}`}
+                          className={`auth-mode-option ${
+                            profile === option.value ? "selected" : ""
+                          }`}
                           aria-pressed={profile === option.value}
-                          onClick={() => setProfile(option.value as Account["profile"])}
+                          onClick={() =>
+                            setProfile(option.value as Account["profile"])
+                          }
                         >
                           <strong>{option.label}</strong>
                           <span>{option.hint}</span>
@@ -496,15 +669,7 @@ export default function AuthPage({
           <button
             className="outline-button auth-demo-button"
             disabled={busy}
-            onClick={() => {
-              try {
-                onAuthenticated(enterDemo())
-              } catch {
-                setError(
-                  "Your browser storage is unavailable. Please allow site storage to open the demo.",
-                )
-              }
-            }}
+            onClick={openDemo}
           >
             {renderIcon("map")}
             {t("Explore the demo")}

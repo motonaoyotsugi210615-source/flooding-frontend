@@ -1,0 +1,53 @@
+.welcome{background:white;color:#09244a;text-align:center}
+.river{height:clamp(670px,54vw,910px);background:linear-gradient(#e2f5ffad,transparent 56%),url('/river.jpg') center bottom/100% 100% no-repeat}
+.river header,.water-actions,.watermark,.river nav,.river-links,.river-links a,#features,#features>div{display:flex;align-items:center}
+.river header{margin:auto;width:90%;max-width:1360px;justify-content:space-between;height:94px;font-size:15px;font-weight:600}
+.watermark{gap:8px;font:800 27px Manrope,sans-serif;letter-spacing:-1.35px}
+.river nav{gap:38px}
+.water-actions{gap:26px}
+.river nav>*:hover,.water-actions button:first-child:hover{color:#0753c2}
+.login-link,.river-links>*,#flood-map>button{background:#0964ed;color:white;padding:12px 26px;border-radius:40px;font-weight:650}
+.login-link{background:#0a2347}
+.river-copy{padding:clamp(36px,4vw,84px) 16px 0}
+.river h1{font-size:clamp(52px,5vw,88px);line-height:1.08;letter-spacing:-.055em;font-weight:800}
+.river h1 span{color:#055be2}
+.river-copy p{font-size:clamp(17px,1.4vw,22px);margin:22px auto 29px;color:#203e62;font-weight:500}
+.river-links{justify-content:center;gap:14px}
+.river-links>*,#flood-map>button{gap:10px;padding:16px 29px;box-shadow:0 5px 18px #18458a22}
+.river-links a{color:#0a2850;background:white}
+.river-links>*:hover,#flood-map>button:hover,.login-link:hover{box-shadow:0 7px 22px #15407e44;filter:brightness(.95)}
+#features{justify-content:center;max-width:1160px;margin:auto;padding:48px 0;text-align:left}
+#features>div{gap:17px;justify-content:center;flex:1}
+#features>div+div{border-left:1px solid #dbe6f0}
+#features span{background:#eaf4ff;color:#0964ed;padding:16px;border-radius:50%}
+#features svg{width:27px;height:27px}
+#features strong{font-size:18px;letter-spacing:-.45px}
+#features p,#flood-map>p{color:#566c86;margin-top:4px;font-size:15px}
+#flood-map{background:#f2f8ff;padding:58px 5%}
+#flood-map h2{font:800 42px Manrope,sans-serif;letter-spacing:-2px}
+.welcome-map{isolation:isolate;text-align:left;max-width:1140px;margin:30px auto;overflow:hidden;border-radius:24px;box-shadow:0 10px 36px #16345d18}
+.storage-warning{position:fixed;bottom:20px;left:5%;right:5%;background:white;padding:16px;z-index:10}
+@media(max-width:900px){
+.river nav{display:none}
+.river{background-size:auto,cover}
+#features>div{flex-direction:column;text-align:center;gap:8px}
+#features p{font-size:13px}
+}
+@media(max-width:660px){
+.river{height:630px;background-size:auto,auto 78%;background-color:#72baff;background-image:linear-gradient(#d2edff 0%,#95ccff 22%,transparent 55%),url('/river.jpg')}
+.river header{height:74px;font-size:13px}
+.watermark{font-size:21px;gap:4px}
+.watermark svg{width:29px}
+.water-actions{gap:12px}
+.login-link{padding:9px 14px}
+.river h1{font-size:8.65vw}
+.river-copy{padding-top:58px}
+.river-copy p{font-size:16px;max-width:350px;margin:20px auto 24px}
+.river-links{gap:9px}
+.river-links>*{font-size:14px;padding:14px 16px;gap:6px}
+#features{flex-direction:column;gap:23px;padding:32px 0}
+#features>div{width:265px;flex-direction:row;text-align:left;justify-content:start;gap:16px}
+#features>div+div{border:none}
+#features span{padding:13px}
+#features strong{font-size:16px}
+}
