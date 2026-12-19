@@ -30,13 +30,20 @@ export type Account = {
   location?: RegisteredLocation
 }
 
-type StoredAccount = Account & {
-  salt: string
-  passwordHash: string
+/** Per-account app state stored by the backend (`/api/account/data`). */
+export type AccountData = {
+  downloads: string[]
+  checked: string[]
+  customItems: Record<string, string[]>
+  notifications: boolean
 }
 
-const ACCOUNTS_KEY = "floodguard.demo.accounts.v1"
-const SESSION_KEY = "floodguard.demo.session.v1"
+// Override with VITE_API_URL (e.g. http://localhost:8787 for a local backend).
+const API_URL = (
+  import.meta.env.VITE_API_URL || "https://flooding-backend.onrender.com"
+).replace(/\/$/, "")
+
+const SESSION_KEY = "mizualert.session.v2"
 const demoAccount: Account = {
   id: "demo",
   name: "Aoi Sato",
@@ -44,113 +51,125 @@ const demoAccount: Account = {
   username: "aoi.sato",
   profile: "standard",
 }
-const SESSION_DURATION = 7 * 24 * 60 * 60 * 1000
 
-function getAccounts(): StoredAccount[] {
-  const value: unknown = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "[]")
-  if (
-    !Array.isArray(value) ||
-    !value.every(
-      (account) =>
-        account &&
-        typeof account.id === "string" &&
-        typeof account.name === "string" &&
-        typeof account.email === "string" &&
-        (typeof account.username === "string" ||
-          typeof account.username === "undefined") &&
-        (typeof account.profile === "undefined" ||
-          account.profile === "standard" ||
-          account.profile === "accessibility" ||
-          account.profile === "senior" ||
-          account.profile === "kids") &&
-        typeof account.salt === "string" &&
-        typeof account.passwordHash === "string",
-    )
-  )
-    throw new Error(
-      "Your local demo accounts could not be read. Please try a different browser.",
-    )
-  return value.map((account) => ({
-    ...account,
-    username:
-      account.username ||
-      account.email.split("@")[0].replace(/[^a-z0-9._]/gi, "") ||
-      `member-${account.id.slice(0, 6)}`,
-    profile:
-      normalizeProfile(account.profile),
-  }))
-}
+/**
+ * The session is stored in localStorage ("keep me signed in") or
+ * sessionStorage. A real account keeps its API token; the demo account is
+ * entirely local and keeps only its profile choice.
+ */
+type StoredSession =
+  | { kind: "api"; token: string }
+  | { kind: "demo"; profile: AccountProfile }
 
-function publicAccount(account: Account): Account {
-  return {
-    id: account.id,
-    name: account.name,
-    email: account.email,
-    username: account.username,
-    profile: account.profile,
-    locationConsent: account.locationConsent,
-    location: account.location,
-  }
-}
-
-async function hashPassword(password: string, salt: string) {
-  if (!globalThis.crypto?.subtle)
-    throw new Error(
-      "Account creation requires a secure browser connection (HTTPS).",
-    )
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  )
-  const hash = await crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt: new TextEncoder().encode(salt),
-      iterations: 100000,
-      hash: "SHA-256",
-    },
-    key,
-    256,
-  )
-  return Array.from(new Uint8Array(hash), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("")
-}
-
-function saveSession(account: Account, remember: boolean) {
-  const session = JSON.stringify({
-    id: account.id,
-    profile: account.profile,
-    expiresAt: Date.now() + SESSION_DURATION,
-  })
-  const storage = remember ? localStorage : sessionStorage
-  storage.setItem(SESSION_KEY, session)
-  ;(remember ? sessionStorage : localStorage).removeItem(SESSION_KEY)
-  return publicAccount(account)
-}
-
-export async function readSession(): Promise<Account | null> {
-  try {
-    const data = await apiRequest<{ account: Account }>("/api/auth/me")
-    return publicAccount(data.account)
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith("The account server is unavailable")) {
-      return readLocalDemoSession()
+function readStoredSession(): { session: StoredSession; storage: Storage } | null {
+  for (const storage of [sessionStorage, localStorage]) {
+    try {
+      const raw = storage.getItem(SESSION_KEY)
+      if (!raw) continue
+      const session: unknown = JSON.parse(raw)
+      if (!session || typeof session !== "object" || !("kind" in session)) continue
+      if (session.kind === "api" && "token" in session && typeof session.token === "string")
+        return { session: { kind: "api", token: session.token }, storage }
+      if (session.kind === "demo")
+        return {
+          session: {
+            kind: "demo",
+            profile: normalizeProfile("profile" in session ? session.profile : undefined),
+          },
+          storage,
+        }
+    } catch {
+      // Ignore unreadable sessions; the user will be asked to sign in again.
     }
   }
-  return readLocalDemoSession()
+  return null
 }
 
-function readLocalDemoSession(): Account | null {
+function storeSession(session: StoredSession, remember: boolean) {
+  const storage = remember ? localStorage : sessionStorage
+  storage.setItem(SESSION_KEY, JSON.stringify(session))
+  ;(remember ? sessionStorage : localStorage).removeItem(SESSION_KEY)
+}
+
+function clearSession() {
+  for (const storage of [sessionStorage, localStorage]) {
+    try {
+      storage.removeItem(SESSION_KEY)
+    } catch {
+      // Storage may be unavailable; there is nothing left to clear.
+    }
+  }
+}
+
+function currentToken() {
+  const stored = readStoredSession()
+  return stored?.session.kind === "api" ? stored.session.token : null
+}
+
+export class ApiError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function api<T>(
+  path: string,
+  {
+    method = "GET",
+    body,
+    token,
+  }: { method?: string; body?: unknown; token?: string | null } = {},
+): Promise<T> {
+  let response: Response
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY)
-    if (!raw) return null
-    const session = JSON.parse(raw) as { id?: string; profile?: unknown; expiresAt?: number }
-    if (session.id !== "demo" || typeof session.expiresAt !== "number" || session.expiresAt < Date.now()) return null
-    return { ...demoAccount, profile: normalizeProfile(session.profile) }
+    response = await fetch(`${API_URL}/api${path}`, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(
+      "We couldn’t reach the MizuAlert server. Check your connection and try again.",
+      0,
+    )
+  }
+  if (response.status === 204) return undefined as T
+  const data: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const message =
+      data && typeof data === "object" && "error" in data && typeof data.error === "string"
+        ? data.error
+        : "Something went wrong. Please try again."
+    if (response.status === 401) clearSession()
+    throw new ApiError(message, response.status)
+  }
+  return data as T
+}
+
+function toAccount(account: Account): Account {
+  return { ...account, profile: normalizeProfile(account.profile) }
+}
+
+/**
+ * Restores the signed-in account on page load. Returns null when there is no
+ * session or it has expired. If the server can't be reached the stored token is
+ * kept, so a later reload can still restore it.
+ */
+export async function restoreSession(): Promise<Account | null> {
+  const stored = readStoredSession()
+  if (!stored) return null
+  if (stored.session.kind === "demo")
+    return { ...demoAccount, profile: stored.session.profile }
+  try {
+    const { account } = await api<{ account: Account }>("/auth/me", {
+      token: stored.session.token,
+    })
+    return toAccount(account)
   } catch {
     return null
   }
@@ -164,11 +183,28 @@ export async function createAccount(
   remember: boolean,
   profile: AccountProfile = "standard",
 ): Promise<Account> {
-  const data = await apiRequest<{ account: Account }>("/api/auth/register", {
-    method: "POST",
-    body: JSON.stringify({ name, username, email, password, remember, profile }),
-  })
-  return publicAccount(data.account)
+  name = name.trim()
+  username = username.trim().toLowerCase().replace(/^@/, "")
+  email = email.trim().toLowerCase()
+  if (name.length < 2)
+    throw new Error("Please enter a name with at least two characters.")
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    throw new Error("Please enter a valid email address.")
+  if (!/^[a-z0-9][a-z0-9._-]{2,23}$/.test(username))
+    throw new Error(
+      "Choose a username with 3–24 letters, numbers, dots, dashes, or underscores.",
+    )
+  if (password.length < 8)
+    throw new Error("Your password needs at least 8 characters.")
+  const { account, token } = await api<{ account: Account; token: string }>(
+    "/auth/register",
+    {
+      method: "POST",
+      body: { name, username, email, password, profile, remember },
+    },
+  )
+  storeSession({ kind: "api", token }, remember)
+  return toAccount(account)
 }
 
 export async function signIn(
@@ -176,11 +212,15 @@ export async function signIn(
   password: string,
   remember: boolean,
 ): Promise<Account> {
-  const data = await apiRequest<{ account: Account }>("/api/auth/login", {
-    method: "POST",
-    body: JSON.stringify({ identifier, password, remember }),
-  })
-  return publicAccount(data.account)
+  const { account, token } = await api<{ account: Account; token: string }>(
+    "/auth/login",
+    {
+      method: "POST",
+      body: { identifier: identifier.trim(), password, remember },
+    },
+  )
+  storeSession({ kind: "api", token }, remember)
+  return toAccount(account)
 }
 
 export async function updateAccountProfile(
@@ -188,91 +228,60 @@ export async function updateAccountProfile(
   profile: AccountProfile,
 ): Promise<Account> {
   if (account.id === "demo") {
-    const updatedAccount = { ...account, profile }
-    for (const storage of [sessionStorage, localStorage]) {
-      const rawSession = storage.getItem(SESSION_KEY)
-      if (!rawSession) continue
-      try {
-        const session = JSON.parse(rawSession) as Record<string, unknown>
-        if (session.id === account.id) {
-          storage.setItem(SESSION_KEY, JSON.stringify({ ...session, profile }))
-        }
-      } catch {
-        // Keep the demo account usable if stale session data is malformed.
-      }
-    }
-    return updatedAccount
+    const stored = readStoredSession()
+    if (stored?.session.kind === "demo")
+      stored.storage.setItem(SESSION_KEY, JSON.stringify({ kind: "demo", profile }))
+    return { ...account, profile }
   }
-
-  const data = await apiRequest<{ account: Account }>("/api/auth/profile", {
+  const result = await api<{ account: Account }>("/auth/profile", {
     method: "PATCH",
-    body: JSON.stringify({ profile }),
+    body: { profile },
+    token: currentToken(),
   })
-  return publicAccount(data.account)
+  return toAccount(result.account)
 }
 
-export async function signOut(): Promise<void> {
-  localStorage.removeItem(SESSION_KEY)
-  sessionStorage.removeItem(SESSION_KEY)
-  try {
-    await apiRequest("/api/auth/logout", { method: "POST", body: "{}" })
-  } catch {
-    // Local sign-out still succeeds if the account server is unreachable.
-  }
-}
-
-export function updateAccountLocation(
+export async function updateAccountLocation(
   account: Account,
   locationConsent: LocationConsent,
   location?: RegisteredLocation,
-): Account {
-  const updatedAccount: Account = {
-    ...account,
-    locationConsent,
-    location: location ?? account.location,
-  }
-  if (account.id !== "demo") {
-    const accounts = getAccounts().map((storedAccount) =>
-      storedAccount.id === account.id
-        ? {
-            ...storedAccount,
-            locationConsent,
-            location: updatedAccount.location,
-          }
-        : storedAccount,
-    )
-    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts))
-  }
-  return updatedAccount
+): Promise<Account> {
+  if (account.id === "demo")
+    return { ...account, locationConsent, location: location ?? account.location }
+  const result = await api<{ account: Account }>("/auth/location", {
+    method: "PATCH",
+    body: { locationConsent, ...(location ? { location } : {}) },
+    token: currentToken(),
+  })
+  return toAccount(result.account)
+}
+
+export async function loadAccountData(): Promise<AccountData> {
+  const { data } = await api<{ data: AccountData }>("/account/data", {
+    token: currentToken(),
+  })
+  return data
+}
+
+export async function saveAccountData(
+  data: Partial<AccountData>,
+): Promise<AccountData> {
+  const result = await api<{ data: AccountData }>("/account/data", {
+    method: "PUT",
+    body: data,
+    token: currentToken(),
+  })
+  return result.data
 }
 
 export function enterDemo(): Account {
-  return saveSession(demoAccount, false)
+  storeSession({ kind: "demo", profile: demoAccount.profile }, false)
+  return { ...demoAccount }
 }
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "")
-
-async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      credentials: "include",
-      headers: {
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
-        ...options.headers,
-      },
-    })
-  } catch {
-    throw new Error("The account server is unavailable. Start the backend or explore the demo.")
-  }
-
-  const data = await response.json().catch(() => null) as
-    | { account?: Account; error?: string }
-    | null
-
-  if (!response.ok) {
-    throw new Error(data?.error || "The account server could not complete your request.")
-  }
-  return data as T
+export function signOut() {
+  const token = currentToken()
+  clearSession()
+  // Revoke the session on the server; the user is signed out locally either way.
+  if (token) api("/auth/logout", { method: "POST", token }).catch(() => {})
 }

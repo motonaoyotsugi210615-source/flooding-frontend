@@ -483,8 +483,8 @@ export default function AuthPage({
               <p className="account-persistence-note">
                 {renderIcon("check")}
                 {mode === "signup"
-                  ? "Your account will be saved securely in this browser so you can sign in again."
-                  : "Accounts created on this device remain available for future sign-ins."}
+                  ? "Your account is saved securely, so you can sign in from any device."
+                  : "Sign in with the email or username and password you registered with."}
               </p>
             </fieldset>
           </form>
@@ -512,9 +512,9 @@ export default function AuthPage({
           <div className="auth-demo-note">
             {renderIcon("shield")}
             <p>
-              <strong>A local demo, not live authentication.</strong> Accounts
-              stay in this browser only. Use sample details, not sensitive
-              information. Live alerts and locations are also simulated.
+              <strong>The demo stays in this browser.</strong> Accounts you
+              create are stored on the MizuAlert server. Flood alerts, shelters
+              and family locations shown in the app are simulated.
             </p>
           </div>
         </div>
