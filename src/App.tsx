@@ -1,3 +1,4 @@
+import Watermark from "./Watermark"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { divIcon, latLng } from "leaflet"
 import type { Map as LeafletMap } from "leaflet"
@@ -1530,11 +1531,7 @@ function Dashboard({
             setPage("Overview")
           }}
         >
-          <span className="brand-symbol">
-            <Icon name="shield" size={27} />
-          </span>
-          Mizu<span>Alert</span>
-          <span className="brand-period">.</span>
+          <Watermark />
         </a>
         <div className="workspace-label">{t("YOUR SAFETY COMPANION")}</div>
         <nav aria-label="Main navigation">
@@ -1647,9 +1644,6 @@ function Dashboard({
                     : `Welcome, ${account.name}`}
                 </div>
               )}
-              <div className="eyebrow">
-                {t("STAY INFORMED. STAY CONNECTED. STAY SAFE.")}
-              </div>
               <h1>
                 {page === "Overview"
                   ? simplifiedMode
@@ -2787,11 +2781,9 @@ function Dashboard({
             <>
               <div className="location-detail">
                 <Icon name="pin" size={32} />
-                <h3>{t("Get alerts for where you are")}</h3>
+                <h3>{language === "ja" ? "周辺の地図を表示" : "Center the map on your location"}</h3>
                 <p>
-                  {t(
-                    "MizuAlert uses your location to show nearby flood warnings, shelters, and evacuation routes. Your location is saved to your account.",
-                  )}
+                  {language === "ja" ? "現在地をアカウントに保存します。浸水警報、避難所、避難経路はデモ用です。" : "Your location will be saved to your account. Flood warnings, shelters and evacuation routes are simulated."}
                 </p>
               </div>
               {locationError && (

@@ -1,3 +1,4 @@
+import Watermark from "./Watermark"
 import "./welcome.css"
 import { useRef, useState } from "react"
 import type { FormEvent, ReactNode } from "react"
@@ -39,6 +40,7 @@ export default function AuthPage({
   function switchMode(next: "signin" | "signup") {
     setMode(next)
     setError("")
+    setShowPassword(false)
     setPassword("")
     setConfirmPassword("")
     setShowPassword(false)
@@ -100,33 +102,17 @@ export default function AuthPage({
     setHome(false)
     window.scrollTo(0, 0)
   }
+  function goHome() {
+    switchMode("signin")
+    setHome(true)
+    window.scrollTo(0, 0)
+  }
   if (home)
     return (
       <div className="welcome" lang={language}>
         <section className="river">
           <header>
-            <div className="watermark">
-              <svg
-                width="37"
-                height="42"
-                viewBox="0 0 40 44"
-                aria-hidden="true"
-              >
-                <path
-                  fill="#0964ed"
-                  d="M20 1C17 6 3 19 3 26a17 17 0 1 0 34 0C37 18 23 6 20 1"
-                />
-                <path
-                  fill="#54dcff"
-                  d="M4 24Q11 17 21 24T36 23Q35 38 20 38T4 24"
-                />
-                <path
-                  fill="white"
-                  d="M3 26Q10 20 19 26T37 24V28Q29 36 19 30T4 30Z"
-                />
-              </svg>
-              MizuAlert
-            </div>
+            <Watermark />
             <nav>
               <a href="#flood-map">{ja ? "浸水マップ" : "Flood map"}</a>
               <a href="#features">{ja ? "機能" : "Features"}</a>
@@ -232,11 +218,13 @@ export default function AuthPage({
     <div className="auth-shell">
       <aside className="auth-story">
         <div className="auth-brand-row">
-          <div className="brand auth-brand">
-            <span className="brand-symbol">{renderIcon("shield")}</span>Mizu
-            <span>Alert</span>
-            <span className="brand-period">.</span>
-          </div>
+          <button
+            disabled={busy}
+            onClick={goHome}
+            aria-label={ja ? "ホーム" : "Home"}
+          >
+            <Watermark />
+          </button>
           <div
             className="language-switch auth-language"
             aria-label="Language selection"
@@ -257,176 +245,27 @@ export default function AuthPage({
             </button>
           </div>
         </div>
-        <div className="auth-story-content">
-          <div className="eyebrow">{t("YOUR SAFETY COMPANION")}</div>
-          <h1>
-            {language === "ja" ? (
-              "あなたと大切な人に、安心を。"
-            ) : (
-              <>
-                Peace of mind.
-                <br />
-                For you and yours.
-              </>
-            )}
-          </h1>
-          <p>
-            When the weather changes, you don’t have to face it alone. Stay
-            informed, find safer ground, and keep your family close.
-          </p>
-          <div className="auth-map-illustration" aria-hidden="true">
-            <svg viewBox="0 0 500 290" fill="none">
-              <defs>
-                <pattern
-                  id="auth-streets"
-                  width="64"
-                  height="56"
-                  patternUnits="userSpaceOnUse"
-                  patternTransform="rotate(-15)"
-                >
-                  <rect width="64" height="56" fill="#e7ecdf" />
-                  <rect
-                    x="6"
-                    y="6"
-                    width="22"
-                    height="18"
-                    rx="3"
-                    fill="#dce4d4"
-                  />
-                  <rect
-                    x="36"
-                    y="6"
-                    width="22"
-                    height="18"
-                    rx="3"
-                    fill="#dce4d4"
-                  />
-                  <rect
-                    x="6"
-                    y="32"
-                    width="22"
-                    height="18"
-                    rx="3"
-                    fill="#dce4d4"
-                  />
-                  <rect
-                    x="36"
-                    y="32"
-                    width="22"
-                    height="18"
-                    rx="3"
-                    fill="#dce4d4"
-                  />
-                  <path
-                    d="M0 0h64M0 28h64M0 0v56M32 0v56"
-                    stroke="#f4f6ee"
-                    strokeWidth="5"
-                  />
-                </pattern>
-              </defs>
-              <rect
-                width="500"
-                height="290"
-                rx="16"
-                fill="url(#auth-streets)"
-              />
-              <path
-                d="M-20 110C80 135 117 71 205 82S315 173 520 117"
-                stroke="#d0dec5"
-                strokeWidth="68"
-              />
-              <path
-                d="M-20 110C80 135 117 71 205 82S315 173 520 117"
-                stroke="#abcdd0"
-                strokeWidth="28"
-              />
-              <path
-                d="m30 280 125-83 132 4 105-122M224-20l-10 110 72 111 7 110"
-                stroke="#fafbf6"
-                strokeWidth="9"
-              />
-              <path
-                d="m155 197 132 4 67-78"
-                stroke="#2d8cab"
-                strokeWidth="3"
-                strokeDasharray="7 5"
-              />
-              <circle
-                cx="155"
-                cy="197"
-                r="32"
-                fill="#4aa2bf"
-                fillOpacity=".15"
-              />
-              <circle
-                cx="155"
-                cy="197"
-                r="21"
-                fill="#4aa2bf"
-                fillOpacity=".2"
-              />
-              <circle
-                cx="155"
-                cy="197"
-                r="8"
-                fill="#197b9c"
-                stroke="white"
-                strokeWidth="3"
-              />
-              <circle cx="354" cy="123" r="19" fill="white" />
-              <circle cx="354" cy="123" r="15" fill="#287f9f" />
-              <path
-                d="m347 123 7-6 7 6v7h-14v-7Z"
-                stroke="white"
-                strokeWidth="1.5"
-              />
-              <path d="M352 130v-5h4v5" stroke="white" strokeWidth="1.5" />
-            </svg>
-            <div className="auth-family-bubble">
-              <span className="avatar peach">
-                JC<span className="avatar-check">{renderIcon("check")}</span>
-              </span>
-              <div>
-                <strong>Jamie is safe</strong>
-                <span>A little reassurance, in real time.</span>
-              </div>
-            </div>
-            <div className="auth-map-label">
-              {renderIcon("shield")}Your circle. Your peace of mind.
-            </div>
-          </div>
-          <div className="auth-benefits">
-            <span>{renderIcon("map")}Know what’s nearby</span>
-            <span>{renderIcon("users")}Stay connected</span>
-            <span>{renderIcon("shield")}Plan ahead</span>
-          </div>
-        </div>
-        <div className="auth-story-footer">
-          Prepared together. Safer together.
-          <span>Illustrative demo experience</span>
-        </div>
+        <h1>
+          {ja ? "浸水リスクを知り、" : "Stay ahead of floods."}
+          <br />
+          <span>{ja ? "大切な人を守る。" : "Keep your family safe."}</span>
+        </h1>
       </aside>
       <main className="auth-main">
         <div className="auth-top-note">
-          <button
-            className="mr-4 text-blue-700"
-            onClick={() => {
-              setHome(true)
-              setError("")
-              window.scrollTo(0, 0)
-            }}
-          >
-            ← MizuAlert
+          <button disabled={busy} onClick={goHome}>
+            ← {ja ? "ホーム" : "Home"}
           </button>
-          A little preparation. A lot of peace of mind.
         </div>
         <div className="auth-form-container">
-          <div className="auth-welcome-icon">{renderIcon("shield")}</div>
-          <div className="eyebrow">{t("WELCOME TO MIZUALERT")}</div>
           <h2>
             {mode === "signin"
-              ? t("Good to have you here.")
-              : t("A safer start, together.")}
+              ? ja
+                ? "おかえりなさい"
+                : "Welcome back"
+              : ja
+                ? "アカウント作成"
+                : "Create your account"}
           </h2>
           <p className="auth-subtitle">
             {mode === "signin"
@@ -653,12 +492,6 @@ export default function AuthPage({
                     : t("Create my account")}
                 {!busy && renderIcon("arrow")}
               </button>
-              <p className="account-persistence-note">
-                {renderIcon("check")}
-                {mode === "signup"
-                  ? "Your account is saved securely, so you can sign in from any device."
-                  : "Sign in with the email or username and password you registered with."}
-              </p>
             </fieldset>
           </form>
           <div className="auth-divider">

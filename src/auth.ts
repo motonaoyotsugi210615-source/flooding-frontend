@@ -38,10 +38,13 @@ export type AccountData = {
   notifications: boolean
 }
 
-// Override with VITE_API_URL (e.g. http://localhost:8787 for a local backend).
-const API_URL = (
-  import.meta.env.VITE_API_URL || "https://flooding-backend.onrender.com"
-).replace(/\/$/, "")
+// Local previews use Vite's same-origin /api proxy. Never ship a developer's
+// localhost address in the production bundle.
+const configuredApi = import.meta.env.VITE_API_URL?.trim().replace(/\/$/, "")
+const localApi = !configuredApi || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configuredApi)
+const API_URL = localApi
+  ? import.meta.env.DEV ? "" : "https://flooding-backend.onrender.com"
+  : configuredApi
 
 const SESSION_KEY = "mizualert.session.v2"
 const demoAccount: Account = {
@@ -59,6 +62,7 @@ const demoAccount: Account = {
  */
 type StoredSession =
   | { kind: "api"; token: string }
+  | { kind: "cookie" }
   | { kind: "demo"; profile: AccountProfile }
 
 function readStoredSession(): { session: StoredSession; storage: Storage } | null {
@@ -70,6 +74,8 @@ function readStoredSession(): { session: StoredSession; storage: Storage } | nul
       if (!session || typeof session !== "object" || !("kind" in session)) continue
       if (session.kind === "api" && "token" in session && typeof session.token === "string")
         return { session: { kind: "api", token: session.token }, storage }
+      if (session.kind === "cookie" && !API_URL)
+        return { session: { kind: "cookie" }, storage }
       if (session.kind === "demo")
         return {
           session: {
@@ -148,6 +154,8 @@ async function api<T>(
     if (response.status === 401) clearSession()
     throw new ApiError(message, response.status)
   }
+  if (!data || typeof data !== "object")
+    throw new ApiError("The account server returned an invalid response.", response.status)
   return data as T
 }
 
@@ -167,12 +175,18 @@ export async function restoreSession(): Promise<Account | null> {
     return { ...demoAccount, profile: stored.session.profile }
   try {
     const { account } = await api<{ account: Account }>("/auth/me", {
-      token: stored.session.token,
+      token: stored.session.kind === "api" ? stored.session.token : null,
     })
     return toAccount(account)
   } catch {
     return null
   }
+}
+
+function saveLogin(token: string | undefined, remember: boolean) {
+  if (token) storeSession({ kind: "api", token }, remember)
+  else if (!API_URL) storeSession({ kind: "cookie" }, remember)
+  else throw new Error("The account server did not return a session.")
 }
 
 export async function createAccount(
@@ -196,14 +210,14 @@ export async function createAccount(
     )
   if (password.length < 8)
     throw new Error("Your password needs at least 8 characters.")
-  const { account, token } = await api<{ account: Account; token: string }>(
+  const { account, token } = await api<{ account: Account; token?: string }>(
     "/auth/register",
     {
       method: "POST",
       body: { name, username, email, password, profile, remember },
     },
   )
-  storeSession({ kind: "api", token }, remember)
+  saveLogin(token, remember)
   return toAccount(account)
 }
 
@@ -212,14 +226,14 @@ export async function signIn(
   password: string,
   remember: boolean,
 ): Promise<Account> {
-  const { account, token } = await api<{ account: Account; token: string }>(
+  const { account, token } = await api<{ account: Account; token?: string }>(
     "/auth/login",
     {
       method: "POST",
       body: { identifier: identifier.trim(), password, remember },
     },
   )
-  storeSession({ kind: "api", token }, remember)
+  saveLogin(token, remember)
   return toAccount(account)
 }
 
@@ -280,8 +294,9 @@ export function enterDemo(): Account {
 }
 
 export function signOut() {
-  const token = currentToken()
+  const session = readStoredSession()?.session
   clearSession()
   // Revoke the session on the server; the user is signed out locally either way.
-  if (token) api("/auth/logout", { method: "POST", token }).catch(() => {})
+  if (session && session.kind !== "demo")
+    api("/auth/logout", { method: "POST", token: session.kind === "api" ? session.token : null }).catch(() => {})
 }

@@ -140,3 +140,28 @@ main{padding:32px 34px 0}.page-heading{margin-bottom:26px}.page-heading h1{color
   .location-control{font-size:0;gap:0}
   .breadcrumb{font-size:0;gap:0}.breadcrumb>svg{display:none}.breadcrumb>span{font-size:12px}
 }
+
+.app-shell{--green:#075adb;--text:#09244a;--muted:#526989;--border:#dce6f3;background:#f3f7fe;color:var(--text)}
+.sidebar,.topbar,.card,.modal{background:white;border-color:var(--border)}
+.sidebar .brand .watermark{display:flex;font:800 23px Manrope,sans-serif;color:#09244a;letter-spacing:-1px}
+.sidebar .watermark svg{width:31px}
+.sidebar{overflow-y:auto}
+.nav-item.selected,.prepared-card,.stat-icon,.large-symbol,.icon-button,.top-avatar{color:#075adb;background:#e8f2ff;box-shadow:none}
+.nav-item:hover,.family-summary,.info-note:not(.warning-note){background:#f1f6ff}
+.app-shell .primary-button,.safe-button:not(.checked-in),.toggle.on{background:#0964ed;border-color:#0964ed;color:white;border-radius:24px}
+.app-shell .outline-button,.text-button,.welcome-heading,.prepared-card button,.location-detail{color:#075adb}
+.page-heading{background:linear-gradient(95deg,#f5faff 10%,#f5faffed 43%,#f5faff12 90%),url('/river.jpg') center 65%/cover;border-radius:20px;padding:26px;align-items:center}
+.page-heading h1,.stat-value,.section-title h2,.prepared-card h3,.modal-heading h2,.location-detail h3{color:#09244a}
+.page-heading p,.prepared-card p,.location-detail p,.stat-card p{color:#425c7a}
+.page-heading .live-status{background:#ffffffed;padding:12px;border-radius:15px;color:#154778;font-size:12px;justify-content:center}
+.page-heading .last-update{text-align:center;color:#536986;font-size:11px}
+.modal .location-detail p,.modal .full-width{font-size:14px}
+.modal .full-width{min-height:44px;border-radius:24px}
+.card,.stat-card{border-radius:16px;box-shadow:0 4px 14px #123c7707}
+@media(max-width:760px){
+.sidebar .brand .watermark span{display:none}
+.sidebar .nav-item{font-size:0}
+.page-heading{padding:17px;flex-direction:column;align-items:start;gap:12px;background-image:linear-gradient(100deg,#f5fafffa,#f5faffbb),url('/river.jpg')}
+.page-heading .live-status{display:flex;flex-wrap:wrap;width:auto;padding:6px 10px}
+.page-heading .last-update{width:auto}
+}

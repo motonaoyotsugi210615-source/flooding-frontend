@@ -1,4 +1,4 @@
-import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type ProxyOptions, type HtmlTagDescriptor, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
@@ -9,6 +9,21 @@ import siteConfiguration from './.figma/make/site.json'
 // Vite config — https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
+  const { VITE_API_URL } = loadEnv(mode, process.cwd(), 'VITE_')
+  const localTarget = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(VITE_API_URL || '')
+    ? VITE_API_URL : 'http://127.0.0.1:8787'
+  const accountProxy: ProxyOptions = {
+    target: process.env.BACKEND_URL || localTarget,
+    changeOrigin: true,
+    configure(proxy) {
+      proxy.on('proxyReq', (outgoing, request) => {
+        // Only forward same-origin browser requests as internal API calls.
+        const origin = request.headers.origin
+        if (origin && URL.canParse(origin) && new URL(origin).host === request.headers.host)
+          outgoing.removeHeader('origin')
+      })
+    },
+  }
   const emitSourcemaps = mode === 'development'
 
   return {
@@ -35,10 +50,7 @@ react(),
       port: parseInt(process.env.PORT || '8443'),
       strictPort: true,
       proxy: {
-        '/api': {
-          target: process.env.BACKEND_URL || 'http://127.0.0.1:8787',
-          changeOrigin: true,
-        },
+        '/api': accountProxy,
       },
       watch: {
         ignored: [
@@ -50,10 +62,7 @@ react(),
       host: process.env.FIGMA_DEV_SERVER_HOST || '0.0.0.0',
       port: parseInt(process.env.PORT || '8443'),
       proxy: {
-        '/api': {
-          target: process.env.BACKEND_URL || 'http://127.0.0.1:8787',
-          changeOrigin: true,
-        },
+        '/api': accountProxy,
       },
     },
   }
