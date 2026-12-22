@@ -10,6 +10,8 @@ import type { Language } from "./i18n"
 
 type AuthIcon = "shield" | "users" | "map" | "route" | "bell" | "arrow" | "check"
 
+const contactEmail = "mizualertjapan@gmail.com"
+
 export default function AuthPage({
   onAuthenticated,
   renderIcon,
@@ -121,6 +123,8 @@ export default function AuthPage({
             <nav>
               <a href="#flood-map">{ja ? "浸水マップ" : "Flood map"}</a>
               <a href="#features">{ja ? "防災準備" : "Preparedness"}</a>
+              <a href="#questions">{ja ? "よくある質問" : "FAQ"}</a>
+              <a href="#contact">{ja ? "お問い合わせ" : "Contact"}</a>
               <button onClick={openDemo}>
                 {ja ? "デモを見る" : "Try demo"}
               </button>
@@ -150,6 +154,20 @@ export default function AuthPage({
             </div>
           </header>
           <div className="planning">
+            <svg
+              className="terrain"
+              aria-hidden="true"
+              viewBox="0 0 1440 680"
+              preserveAspectRatio="xMidYMid slice"
+            >
+              {Array.from({ length: 27 }, (_, index) => (
+                <path
+                  key={index}
+                  transform={`translate(${index * 16} ${index * -8})`}
+                  d="M-500 610 C-270 420 -70 850 270 770 S480 450 720 494 S1040 770 1160 380 S1180 30 1600 -10"
+                />
+              ))}
+            </svg>
             <div className="planning-inner">
               <div className="planning-copy">
                 <div className="region">
@@ -157,9 +175,9 @@ export default function AuthPage({
                   {ja ? "東京都江戸川区" : "Edogawa, Tokyo"}
                 </div>
                 <h1>
-                  {ja
-                    ? "家族のための水害対策"
-                    : "Flood preparedness for your household"}
+                  {ja ? "家族で備える、" : "Flood preparedness"}
+                  <br />
+                  <span>{ja ? "水害対策。" : "for your household."}</span>
                 </h1>
                 <p>
                   {ja
@@ -184,6 +202,13 @@ export default function AuthPage({
                 id="flood-map"
                 aria-label={ja ? "浸水マップの例" : "Flood map preview"}
               >
+                <div className="map-title">
+                  <span>
+                    {renderIcon("map")}
+                    {ja ? "浸水マップ" : "Flood map"}
+                  </span>
+                  <span>{ja ? "訓練用データ" : "Simulation"}</span>
+                </div>
                 {renderMap(openDemo)}
                 <div className="map-caption">
                   {renderIcon("shield")}
@@ -223,31 +248,112 @@ export default function AuthPage({
           </p>
         )}
         <section id="features">
-          {([
-            [
-              "bell",
-              ja ? "浸水警報" : "Flood alerts",
-              ja ? "警報の例を確認" : "Review a sample warning",
-            ],
-            [
-              "route",
-              ja ? "避難経路" : "Evacuation routes",
-              ja ? "避難経路の例を確認" : "Explore a practice route",
-            ],
-            [
-              "users",
-              ja ? "家族の安否" : "Family check-ins",
-              ja ? "安否確認を練習" : "Practice sharing your status",
-            ],
-          ] as const).map(([icon, title, detail]) => (
-            <div key={icon}>
-              <span>{renderIcon(icon)}</span>
-              <div>
-                <strong>{title}</strong>
-                <p>{detail}</p>
-              </div>
+          <p className="section-label">{ja ? "デモガイド" : "Demo guide"}</p>
+          <h2>
+            {ja ? "家族で練習する3つのこと" : "Three ways to practice together"}
+          </h2>
+          <ol>
+            {([
+              [
+                "bell",
+                ja ? "警報の見方を知る" : "Read a sample warning",
+                ja
+                  ? "標準モードで江戸川区の洪水警報の例を開き、対象地域と、地図上で示された浸水エリアを確認します。"
+                  : "In Standard mode, open the sample warning for Edogawa. Compare the area named in the warning with the flood zone on the map.",
+              ],
+              [
+                "route",
+                ja ? "避難経路をたどる" : "Trace a practice route",
+                ja
+                  ? "標準またはシニアモードで避難ルートを開き、出発地点から避難所の例まで地図をたどります。家族で集合場所を話し合うきっかけにしてください。"
+                  : "In Standard or Senior mode, follow the example route to a simulated shelter. Use it to start a conversation about where your household would meet.",
+              ],
+              [
+                "users",
+                ja ? "安否確認を試す" : "Practice a family check-in",
+                ja
+                  ? "キッズモードで「ぶじだよ」を押して、家族の一覧で表示がどう変わるか一緒に確認します。実際にメッセージは送信されません。"
+                  : "Switch to Kids mode and choose “I’m safe”. Watch the status change in the family list together. No message leaves the demo.",
+              ],
+            ] as const).map(([icon, title, copy], i) => (
+              <li key={icon}>
+                <div className="guide-symbol">
+                  {renderIcon(icon)}
+                  <span>0{i + 1}</span>
+                </div>
+                <h3>{title}</h3>
+                <p>{copy}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+        <section id="questions">
+          <div className="question-inner">
+            <div>
+              <p className="section-label">
+                {ja ? "ご利用ガイド" : "Using MizuAlert"}
+              </p>
+              <h2>{ja ? "よくある質問" : "Common questions"}</h2>
             </div>
-          ))}
+            <div>
+              {[
+                [
+                  ja
+                    ? "地図の情報は実際のものですか？"
+                    : "Which parts of the map are real?",
+                  ja
+                    ? "背景地図はOpenStreetMap、雨雲レーダーはRainViewerのデータです。浸水エリア、警報、避難所、避難経路は訓練用です。避難判断には使用しないでください。"
+                    : "OpenStreetMap supplies the base map and RainViewer supplies rainfall radar when available. Flood zones, warnings, shelters and routes are simulated. Do not use them for evacuation decisions.",
+                ],
+                [
+                  ja
+                    ? "登録しなくても試せますか？"
+                    : "Can I try the demo without an account?",
+                  ja
+                    ? "はい。表示モードを選んで「デモを開く」を押してください。デモ中も画面上部からモードを切り替えられます。"
+                    : "Yes. Choose a display mode and select “Open demo”. You can switch modes at the top of the dashboard without signing up.",
+                ],
+                [
+                  ja
+                    ? "安否確認で家族に連絡できますか？"
+                    : "Does checking in notify my family?",
+                  ja
+                    ? "いいえ。デモ内の家族一覧だけが更新されます。実際の連絡や支援依頼は送信されません。"
+                    : "No. Checking in updates the family list in the demo. It does not contact relatives or send a request for assistance.",
+                ],
+              ].map(([question, answer], index) => (
+                <details key={index}>
+                  <summary>{question}</summary>
+                  <p>{answer}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+        <section id="contact">
+          <div>
+            <h2>{ja ? "お問い合わせ" : "Contact MizuAlert"}</h2>
+            <p>
+              {ja
+                ? "ご質問や使いやすさに関するご意見をお寄せください。緊急通報には対応していません。"
+                : "Email us with questions or accessibility feedback. This inbox is for non-emergency inquiries only."}
+            </p>
+          </div>
+          <a href={`mailto:${contactEmail}`}>
+            <svg
+              width="21"
+              height="21"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              aria-hidden="true"
+            >
+              <rect x="2" y="4" width="20" height="16" rx="3" />
+              <path d="m3 6 9 7 9-7" />
+            </svg>
+            {contactEmail}
+          </a>
         </section>
         <footer className="public-footer">
           <Watermark />
