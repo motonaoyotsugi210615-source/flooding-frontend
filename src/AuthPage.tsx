@@ -26,6 +26,7 @@ export default function AuthPage({
   onLanguageChange: (language: Language) => void
 }) {
   const t = (text: string) => translate(language, text)
+  const [paused, setPaused] = useState(false)
   const [mode, setMode] = useState<"signin" | "signup">("signin")
   const [name, setName] = useState("")
   const [username, setUsername] = useState("")
@@ -123,6 +124,7 @@ export default function AuthPage({
             <nav>
               <a href="#flood-map">{ja ? "浸水マップ" : "Flood map"}</a>
               <a href="#features">{ja ? "防災準備" : "Preparedness"}</a>
+              <a href="/philosophy">{ja ? "理念" : "Philosophy"}</a>
               <a href="#questions">{ja ? "よくある質問" : "FAQ"}</a>
               <a href="#contact">{ja ? "お問い合わせ" : "Contact"}</a>
               <button onClick={openDemo}>
@@ -153,26 +155,58 @@ export default function AuthPage({
               </button>
             </div>
           </header>
-          <div className="planning">
+          <div className="planning" data-paused={paused}>
+            <div className="water-light" aria-hidden="true" />
             <svg
               className="terrain"
               aria-hidden="true"
               viewBox="0 0 1440 680"
               preserveAspectRatio="xMidYMid slice"
             >
-              {Array.from({ length: 27 }, (_, index) => (
-                <path
-                  key={index}
-                  transform={`translate(${index * 16} ${index * -8})`}
-                  d="M-500 610 C-270 420 -70 850 270 770 S480 450 720 494 S1040 770 1160 380 S1180 30 1600 -10"
-                />
-              ))}
+              <g>
+                {Array.from({ length: 27 }, (_, index) => (
+                  <path
+                    key={index}
+                    transform={`translate(${index * 16} ${index * -8})`}
+                    d="M-500 610 C-270 420 -70 850 270 770 S480 450 720 494 S1040 770 1160 380 S1180 30 1600 -10"
+                  />
+                ))}
+              </g>
             </svg>
             <div className="planning-inner">
               <div className="planning-copy">
                 <div className="region">
                   {renderIcon("map")}
                   {ja ? "東京都江戸川区" : "Edogawa, Tokyo"}
+                  <button
+                    className="motion-toggle"
+                    onClick={() => setPaused(!paused)}
+                    aria-label={
+                      paused
+                        ? ja
+                          ? "背景の動きを再開"
+                          : "Resume background motion"
+                        : ja
+                          ? "背景の動きを停止"
+                          : "Pause background motion"
+                    }
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      aria-hidden="true"
+                      fill="currentColor"
+                    >
+                      <path
+                        d={
+                          paused
+                            ? "M4 2L14 8 4 14Z"
+                            : "M4 2h3v12H4zM9 2h3v12H9z"
+                        }
+                      />
+                    </svg>
+                  </button>
                 </div>
                 <h1>
                   {ja ? "家族で備える、" : "Flood preparedness"}
@@ -357,6 +391,7 @@ export default function AuthPage({
         </section>
         <footer className="public-footer">
           <Watermark />
+          <a href="/philosophy">{ja ? "私たちの理念" : "Our philosophy"} ↗</a>
           <div>
             <span>Founder</span>
             <strong lang="ja">代継統直</strong>

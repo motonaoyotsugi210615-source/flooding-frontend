@@ -94,3 +94,44 @@
 #contact a{padding:14px 12px;font-size:15px;gap:8px}
 .planning h1{overflow-wrap:break-word}
 }
+
+.planning{overflow:hidden}
+.water-light{position:absolute;inset:-20%;pointer-events:none;background:radial-gradient(ellipse 32% 46% at 40% 70%,#0c829958,transparent),radial-gradient(ellipse 28% 42% at 78% 23%,#2491bf50,transparent);animation:water-light 17s ease-in-out infinite alternate}
+.terrain g{transform-origin:center;animation:contour-drift 14s ease-in-out infinite alternate}
+.planning[data-paused=true] :is(.terrain g,.water-light){animation-play-state:paused}
+@keyframes contour-drift{
+  from{transform:translate(-3%,3%) rotate(-3deg)}
+  to{transform:translate(4%,-6%) rotate(4deg)}
+}
+@keyframes water-light{
+  from{transform:translate(-15%,2%)}
+  to{transform:translate(13%,-12%)}
+}
+.motion-toggle{width:36px;height:36px;border:1px solid #85c5d480;border-radius:50%;margin-left:auto;color:#cdf9ff}
+.motion-toggle:hover{background:#ffffff20}
+@media(prefers-reduced-motion:reduce){
+  .terrain g,.water-light{animation:none}
+  .motion-toggle{display:none}
+}
+.public-footer a{font-size:15px;color:#11597b;font-weight:600}
+.public-footer a:hover{text-decoration:underline}
+.philosophy main{margin:0;max-width:none;padding:0}
+.mission{position:relative;background:linear-gradient(115deg,#081e36,#0a4058);color:white;overflow:hidden}
+.mission>div,.principles{position:relative;z-index:1;width:min(1240px,90%);margin:auto;padding:clamp(56px,7vw,110px) 0}
+.mission p:first-child{font-weight:650;letter-spacing:.12em;font-size:14px;text-transform:uppercase;color:#acf1f8}
+.mission h1{font:750 clamp(36px,5vw,77px)/1.12 Manrope,sans-serif;letter-spacing:-.045em;margin:24px 0}
+.mission h1 span{color:#84e3ed}
+.mission p:last-child{max-width:min(52ch,54%);font-size:19px;color:#d4e3ef;line-height:1.7}
+.mission>svg{position:absolute;right:0;top:50%;width:43%;transform:translateY(-50%)}
+.principles{padding-block:clamp(24px,4vw,64px)}
+.principles article{display:grid;grid-template-columns:6% 34% 1fr;gap:3%;padding:40px 0}
+.principles article+article{border-top:1px solid #d5e3ef}
+.principles article>span{font:600 16px monospace;color:#146883}
+.principles h2{font-size:clamp(23px,2vw,31px)}
+.principles p{font-size:17px;color:#405a70;line-height:1.8}
+@media(max-width:760px){
+  .public-home nav{flex-wrap:wrap;justify-content:flex-start;gap:10px 16px}
+  .mission>svg{opacity:.22;width:76%;right:-25%;top:35%}
+  .mission p:last-child{max-width:100%;font-size:17px}
+  .principles article{grid-template-columns:1fr;gap:14px;padding:28px 0}
+}
