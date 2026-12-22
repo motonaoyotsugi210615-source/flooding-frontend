@@ -1,9 +1,19 @@
-import Evacuation from "./Evacuation"
 import DemoModes from "./DemoModes"
 import Watermark from "./Watermark"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { divIcon, latLng } from "leaflet"
+import type { Map as LeafletMap } from "leaflet"
 import "./leaflet.css"
-import RainMap from "./RainMap"
+import {
+  Circle,
+  MapContainer,
+  Marker,
+  Polygon,
+  Polyline,
+  ScaleControl,
+  TileLayer,
+  useMap,
+} from "react-leaflet"
 import type { ReactNode } from "react"
 import AuthPage from "./AuthPage"
 import {
@@ -12,9 +22,16 @@ import {
   restoreSession,
   saveAccountData,
   signOut,
+  updateAccountLocation,
   updateAccountProfile,
 } from "./auth"
-import type { Account, AccountProfile } from "./auth"
+import type {
+  Account,
+  AccountData,
+  AccountProfile,
+  LocationConsent,
+  RegisteredLocation,
+} from "./auth"
 import { readLanguage, saveLanguage, translate } from "./i18n"
 import type { Language } from "./i18n"
 
@@ -170,6 +187,661 @@ function Icon({
   )
 }
 
+const navItems: { label: string; icon: IconName }[] = [
+  { label: "Overview", icon: "grid" },
+  { label: "Flood map", icon: "map" },
+  { label: "Evacuation routes", icon: "route" },
+  { label: "My family", icon: "users" },
+  { label: "Flood preparedness", icon: "book" },
+  { label: "Offline maps", icon: "download" },
+]
+type FamilyMember = {
+  name: string
+  identifier: string
+  initials: string
+  color: string
+  location: string
+  status: string
+  time: string
+  /** Latitude and longitude of the (demo) family member. */
+  mapPosition?: [number, number]
+}
+const initialFamily: FamilyMember[] = [
+  {
+    name: "You",
+    identifier: "@aoi.sato",
+    initials: "AC",
+    color: "blue",
+    location: "At your current location",
+    status: "Not checked in",
+    time: "Just now",
+  },
+  {
+    name: "Yuki Sato",
+    identifier: "@yuki.sato",
+    initials: "YS",
+    color: "peach",
+    location: "At home · 1.3 km away",
+    mapPosition: [35.712, 139.878],
+    status: "Safe",
+    time: "5 min ago",
+  },
+  {
+    name: "Hana Sato",
+    identifier: "hana@example.jp",
+    initials: "HS",
+    color: "lavender",
+    location: "Koiwa Daiichi Junior High · 1.9 km",
+    mapPosition: [35.729, 139.884],
+    status: "Safe",
+    time: "12 min ago",
+  },
+  {
+    name: "Kenji Sato",
+    identifier: "@kenji.sato",
+    initials: "KS",
+    color: "blue",
+    location: "Funabori Station · 3.8 km away",
+    mapPosition: [35.684, 139.864],
+    status: "Awaiting check-in",
+    time: "28 min ago",
+  },
+]
+const updates = [
+  {
+    icon: "warning" as IconName,
+    color: "amber",
+    title: "Flood warning for Edogawa Ward",
+    description:
+      "Low-lying areas near the Arakawa River may experience flooding.",
+    source: "Japan Meteorological Agency",
+    time: "8 min ago",
+    tag: "Warning",
+  },
+  {
+    icon: "route" as IconName,
+    color: "blue",
+    title: "Road closure near Funabori Bridge",
+    description:
+      "The riverside approach is closed. Use an alternate evacuation route.",
+    source: "Edogawa City",
+    time: "24 min ago",
+    tag: "Road closure",
+  },
+  {
+    icon: "cloud" as IconName,
+    color: "mint",
+    title: "Rainfall expected to ease this afternoon",
+    description:
+      "Light showers forecast after 3 PM. Continue to monitor conditions.",
+    source: "Japan Meteorological Agency",
+    time: "42 min ago",
+    tag: "Weather",
+  },
+]
+
+const japanDemoLocations = [
+  "Edogawa, Tokyo",
+  "Koto, Tokyo",
+  "Katsushika, Tokyo",
+]
+const demoLocationCoordinates: Record<string, [number, number]> = {
+  "Edogawa, Tokyo": [35.7068, 139.8683],
+  "Koto, Tokyo": [35.673, 139.817],
+  "Katsushika, Tokyo": [35.7434, 139.8473],
+}
+
+function formatCoordinates({ latitude, longitude }: RegisteredLocation) {
+  return `${Math.abs(latitude).toFixed(4)}° ${latitude >= 0 ? "N" : "S"}, ${Math.abs(longitude).toFixed(4)}° ${longitude >= 0 ? "E" : "W"}`
+}
+
+type LatLngTuple = [number, number]
+
+type MapUserPosition = {
+  latitude: number
+  longitude: number
+  accuracy?: number
+  isDevice: boolean
+}
+
+// Illustrative overlays placed on real coordinates around Edogawa, Tokyo.
+// The base map is real; the flood, shelter, traffic and family data are demo.
+const demoFloodZone: LatLngTuple[] = [
+  [35.745, 139.842],
+  [35.745, 139.862],
+  [35.72, 139.866],
+  [35.7, 139.864],
+  [35.68, 139.862],
+  [35.655, 139.858],
+  [35.64, 139.852],
+  [35.64, 139.836],
+  [35.66, 139.84],
+  [35.69, 139.846],
+  [35.72, 139.846],
+]
+const demoFloodWarningPoint: LatLngTuple = [35.716, 139.853]
+const demoShelter: LatLngTuple = [35.692, 139.887]
+const demoTrafficCongested: LatLngTuple[] = [
+  [35.706, 139.842],
+  [35.704, 139.86],
+  [35.701, 139.88],
+  [35.699, 139.9],
+]
+const demoTrafficClear: LatLngTuple[] = [
+  [35.69, 139.85],
+  [35.688, 139.87],
+  [35.686, 139.89],
+]
+const maxRouteDistanceMeters = 15000
+
+function escapeHtml(value: string) {
+  return value.replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character]!,
+  )
+}
+
+function formatDistance(meters: number, language: Language) {
+  const value =
+    meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`
+  return language === "ja"
+    ? `最寄りの避難所まで${value}`
+    : `${value} to the nearest evacuation shelter`
+}
+
+function MapViewSync({ center }: { center: LatLngTuple }) {
+  const map = useMap()
+  const [latitude, longitude] = center
+  useEffect(() => {
+    map.setView([latitude, longitude], Math.max(map.getZoom(), 14))
+  }, [map, latitude, longitude])
+  return null
+}
+
+function FloodMap({
+  large = false,
+  route = false,
+  family,
+  onPlan,
+  onStartEvacuation,
+  language,
+  locationLabel,
+  userPosition,
+}: {
+  large?: boolean
+  route?: boolean
+  family: FamilyMember[]
+  onPlan?: () => void
+  onStartEvacuation?: () => void
+  language: Language
+  locationLabel: string
+  userPosition: MapUserPosition
+}) {
+  const t = (text: string) => translate(language, text)
+  const [map, setMap] = useState<LeafletMap | null>(null)
+  const [layers, setLayers] = useState(true)
+  const [trafficView, setTrafficView] = useState(false)
+  const [selected, setSelected] = useState(false)
+  const [selectedFamily, setSelectedFamily] = useState<string | null>(null)
+  const [radarFrames, setRadarFrames] = useState<Array<{ time: number; path: string }>>([])
+  const [radarHost, setRadarHost] = useState("")
+  const [radarFrame, setRadarFrame] = useState(0)
+  const [radarVisible, setRadarVisible] = useState(true)
+  const [radarError, setRadarError] = useState(false)
+  const selectedMember = family.find(
+    (member) => member.identifier === selectedFamily,
+  )
+  const userLatLng: LatLngTuple = [userPosition.latitude, userPosition.longitude]
+  const shelterDistance = latLng(userLatLng).distanceTo(demoShelter)
+  const showRoute = route && shelterDistance <= maxRouteDistanceMeters
+
+  const youIcon = useMemo(
+    () =>
+      divIcon({
+        className: "map-you-icon",
+        html: `<span class="map-you-label">${
+          userPosition.isDevice
+            ? language === "ja" ? "現在地" : "Your location"
+            : language === "ja" ? "デモ地点" : "Demo location"
+        }</span><span class="map-you-dot"></span>`,
+        iconSize: [96, 54],
+        iconAnchor: [48, 41],
+      }),
+    [language, userPosition.isDevice],
+  )
+  const shelterIcon = useMemo(
+    () =>
+      divIcon({
+        className: "map-shelter-icon",
+        html: `<span class="map-shelter-pin"><svg width="14" height="14" viewBox="-7 -6 14 13" fill="none" stroke="white" stroke-width="1.5"><path d="m-6 0 6-5 6 5v6H-6Z"/><path d="M-1 6V2h3v4"/></svg></span><span class="map-shelter-label">${escapeHtml(
+          t("Evacuation shelter"),
+        )}</span>`,
+        iconSize: [120, 56],
+        iconAnchor: [60, 17],
+      }),
+    [language],
+  )
+  const warningIcon = useMemo(
+    () =>
+      divIcon({
+        className: "map-warning-icon",
+        html: `<span class="map-warning-pin"><svg width="16" height="14" viewBox="-8 -7 16 14"><path d="m0-7 8 13H-8L0-7Z" fill="#d89838"/><path d="M0-2v4m0 2h.01" stroke="white" stroke-width="1.5"/></svg></span>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+      }),
+    [],
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    const loadRadar = async () => {
+      try {
+        const response = await fetch("https://api.rainviewer.com/public/weather-maps.json", {
+          cache: "no-store",
+        })
+        if (!response.ok) throw new Error("Radar unavailable")
+        const data = (await response.json()) as {
+          host?: string
+          radar?: {
+            past?: Array<{ time: number; path: string }>
+            nowcast?: Array<{ time: number; path: string }>
+          }
+        }
+        if (cancelled) return
+        const frames = [...(data.radar?.past ?? []), ...(data.radar?.nowcast ?? [])]
+          .filter((frame) => frame.time && frame.path)
+        if (!data.host || frames.length === 0) throw new Error("Radar frames unavailable")
+        setRadarHost(data.host)
+        setRadarFrames(frames)
+        setRadarFrame(frames.length - 1)
+        setRadarError(false)
+      } catch {
+        if (!cancelled) setRadarError(true)
+      }
+    }
+    loadRadar()
+    const refresh = window.setInterval(loadRadar, 5 * 60 * 1000)
+    return () => {
+      cancelled = true
+      window.clearInterval(refresh)
+    }
+  }, [])
+
+  function selectYou() {
+    setSelected((value) => !value)
+    setSelectedFamily(null)
+  }
+
+  return (
+    <div className={`flood-map ${large ? "large-map" : ""}`}>
+      <MapContainer
+        ref={setMap}
+        center={userLatLng}
+        zoom={14}
+        maxZoom={19}
+        zoomControl={false}
+        scrollWheelZoom={large}
+        className="map-art leaflet-map"
+        aria-label="Flood map showing your location, a demo flood warning area, family locations, and an evacuation shelter"
+      >
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          maxZoom={19}
+        />
+        {radarVisible && !radarError && radarHost && radarFrames[radarFrame] && (
+          <TileLayer
+            key={radarFrames[radarFrame].time}
+            // RainViewer stops at z7. Leaflet scales those tiles over the street map.
+            maxNativeZoom={7}
+            maxZoom={19}
+            attribution='<a href="https://www.rainviewer.com/" target="_blank" rel="noreferrer">Weather data by RainViewer</a>'
+            url={`${radarHost}${radarFrames[radarFrame].path}/256/{z}/{x}/{y}/2/1_1.png`}
+            opacity={0.72}
+            zIndex={350}
+          />
+        )}
+        <ScaleControl position="bottomright" imperial={false} />
+        <MapViewSync center={userLatLng} />
+        {layers && (
+          <>
+            <Polygon
+              positions={demoFloodZone}
+              pathOptions={{
+                color: "#e1a252",
+                weight: 1.5,
+                dashArray: "6 5",
+                fillColor: "#f2c583",
+                fillOpacity: 0.39,
+              }}
+            />
+            <Marker
+              position={demoFloodWarningPoint}
+              icon={warningIcon}
+              keyboard={false}
+              interactive={false}
+            />
+          </>
+        )}
+        {trafficView && (
+          <>
+            <Polyline
+              positions={demoTrafficCongested}
+              pathOptions={{ color: "#ef776f", weight: 4, dashArray: "7 7" }}
+            />
+            <Polyline
+              positions={demoTrafficClear}
+              pathOptions={{ color: "#1f80a9", weight: 4, dashArray: "7 7" }}
+            />
+          </>
+        )}
+        {showRoute && (
+          <Polyline
+            positions={[userLatLng, demoShelter]}
+            pathOptions={{ color: "#167b9e", weight: 5, dashArray: "9 5" }}
+          />
+        )}
+        <Marker
+          position={demoShelter}
+          icon={shelterIcon}
+          title={t("Evacuation shelter")}
+          keyboard={false}
+          interactive={false}
+        />
+        {userPosition.isDevice && userPosition.accuracy !== undefined && (
+          <Circle
+            center={userLatLng}
+            radius={userPosition.accuracy}
+            pathOptions={{
+              color: "#438698",
+              weight: 1,
+              fillColor: "#6093a5",
+              fillOpacity: 0.12,
+            }}
+            interactive={false}
+          />
+        )}
+        <Marker
+          position={userLatLng}
+          icon={youIcon}
+          title="View your location details"
+          zIndexOffset={1000}
+          eventHandlers={{ click: selectYou }}
+        />
+        {family
+          .filter((member) => member.mapPosition)
+          .map((member) => (
+            <Marker
+              key={member.identifier}
+              position={member.mapPosition!}
+              title={`${member.name}, ${member.location}, ${member.status}. View location details`}
+              icon={divIcon({
+                className: "family-map-marker",
+                html: `<span class="family-map-pin ${
+                  selectedFamily === member.identifier ? "selected" : ""
+                }"><span class="avatar ${escapeHtml(member.color)}">${escapeHtml(
+                  member.initials,
+                )}${
+                  member.status === "Safe"
+                    ? '<span class="avatar-check">✓</span>'
+                    : '<span class="map-awaiting-dot"></span>'
+                }</span><span class="family-map-name">${escapeHtml(
+                  member.name.split(" ")[0],
+                )}</span></span>`,
+                iconSize: [80, 65],
+                iconAnchor: [40, 20],
+              })}
+              eventHandlers={{
+                click: () => {
+                  setSelected(false)
+                  setSelectedFamily(
+                    selectedFamily === member.identifier
+                      ? null
+                      : member.identifier,
+                  )
+                },
+              }}
+            />
+          ))}
+      </MapContainer>
+      {radarError && radarVisible && <span className="radar-unavailable" role="status">{language === "ja" ? "雨雲レーダー取得不可" : "Radar unavailable"}</span>}
+      {!radarError && radarFrames.length > 0 && radarVisible && (
+        <div className="radar-timeline" aria-label="RainViewer radar timeline">
+          {radarFrames.map((frame, index) => {
+            const label = new Date(frame.time * 1000).toLocaleTimeString(
+              language === "ja" ? "ja-JP" : "en-US",
+              { hour: "2-digit", minute: "2-digit", hour12: false },
+            )
+            return (
+              <button
+                key={frame.time}
+                type="button"
+                className={`radar-time ${index === radarFrame ? "active" : ""}`}
+                onClick={() => setRadarFrame(index)}
+                aria-pressed={index === radarFrame}
+                aria-label={`Radar frame ${label}`}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+      <div className="map-location">
+        {locationLabel}{" "}
+        <span className="map-demo">{t("Demo flood data")}</span>
+      </div>
+      <div className="map-controls">
+        <button aria-label="Zoom in" onClick={() => map?.zoomIn()}>
+          <Icon name="plus" size={17} />
+        </button>
+        <button aria-label="Zoom out" onClick={() => map?.zoomOut()}>
+          <Icon name="minus" size={17} />
+        </button>
+        <button
+          aria-label="Center on your location"
+          onClick={() => {
+            map?.flyTo(userLatLng, 15, { duration: 0.6 })
+            setSelected(true)
+            setSelectedFamily(null)
+          }}
+        >
+          <Icon name="locate" size={17} />
+        </button>
+      </div>
+      <div className="map-layer-controls" aria-label={t("Map layers")}>
+        <button
+          type="button"
+          aria-pressed={trafficView}
+          className={trafficView ? "active" : ""}
+          onClick={() => setTrafficView(!trafficView)}
+        >
+          {t("Traffic")}
+        </button>
+        <button
+          type="button"
+          aria-pressed={layers}
+          className={layers ? "active" : ""}
+          onClick={() => setLayers(!layers)}
+        >
+          {t("Flood")}
+        </button>
+        <button
+          type="button"
+          className={radarVisible ? "active" : ""}
+          onClick={() => setRadarVisible((visible) => !visible)}
+          aria-pressed={radarVisible}
+        >
+          {language === "ja" ? "雨雲" : "Rain"}
+        </button>
+      </div>
+      {selectedMember && (
+        <div className="location-popup family-location-popup" role="status">
+          <div className="family-popup-heading">
+            <span className={`avatar ${selectedMember.color}`}>
+              {selectedMember.initials}
+            </span>
+            <div>
+              <strong>{selectedMember.name}</strong>
+              <small>{selectedMember.identifier}</small>
+              <span>{t("Demo family location")}</span>
+            </div>
+          </div>
+          <span>{t(selectedMember.location)}</span>
+          <span
+            className={`member-status ${
+              selectedMember.status === "Safe" ? "safe" : "waiting"
+            }`}
+          >
+            {t(selectedMember.status)}
+          </span>
+          <small>{t("Last updated")} {selectedMember.time.toLowerCase()}</small>
+          <button
+            className="popup-close"
+            onClick={() => setSelectedFamily(null)}
+            aria-label="Close family location"
+          >
+            <Icon name="close" size={13} />
+          </button>
+        </div>
+      )}
+      {selected && (
+        <div className="location-popup">
+          <strong>
+            {userPosition.isDevice
+              ? t("Your current location")
+              : language === "ja"
+                ? "デモ現在地"
+                : "Your demo location"}
+          </strong>
+          {userPosition.isDevice && userPosition.accuracy !== undefined && (
+            <span>
+              {language === "ja"
+                ? `精度 ±${userPosition.accuracy} m`
+                : `Accurate to ±${userPosition.accuracy} m`}
+            </span>
+          )}
+          <span>{formatDistance(shelterDistance, language)}</span>
+          {onPlan && <button onClick={onPlan}>
+            {t("View evacuation options")} <Icon name="arrow" size={14} />
+          </button>}
+          <button
+            className="popup-close"
+            onClick={() => setSelected(false)}
+            aria-label="Close location"
+          >
+            <Icon name="close" size={13} />
+          </button>
+        </div>
+      )}
+      {onStartEvacuation && (
+        <button className="primary-button map-start-evacuation" onClick={onStartEvacuation}>
+          {language === "ja" ? "避難訓練" : "Practice route"}
+          <Icon name="arrow" size={15} />
+        </button>
+      )}
+      <div className="map-legend">
+        <span>
+          <i className="legend-flood" /> {t("Flood warning")}
+        </span>
+        <span>
+          <i className="legend-shelter" /> {t("Evacuation shelter")}
+        </span>
+        <span>
+          <i className="legend-you" /> {userPosition.isDevice ? t("Your location") : language === "ja" ? "デモ地点" : "Demo location"}
+        </span>
+        {family.length > 0 && <span>
+          <i className="legend-family" /> {t("Family")}
+        </span>}
+      </div>
+    </div>
+  )
+}
+
+function Modal({
+  title,
+  subtitle,
+  onClose,
+  children,
+}: {
+  title: string
+  subtitle?: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeRef.current()
+    }
+    document.addEventListener("keydown", handler)
+    const previous = document.activeElement as HTMLElement | null
+    const dialog = document.querySelector<HTMLDivElement>(".modal")
+    dialog?.focus()
+    const trap = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || !dialog) return
+      const elements = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button, input, select, a[href], [tabindex="0"]',
+        ),
+      )
+      const first = elements[0],
+        last = elements[elements.length - 1]
+      if (
+        event.shiftKey &&
+        (document.activeElement === first || document.activeElement === dialog)
+      ) {
+        event.preventDefault()
+        last?.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first?.focus()
+      }
+    }
+    document.addEventListener("keydown", trap)
+    return () => {
+      document.removeEventListener("keydown", handler)
+      document.removeEventListener("keydown", trap)
+      previous?.focus()
+    }
+  }, [])
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-heading">
+          <div>
+            <h2>{title}</h2>
+            {subtitle && <p>{subtitle}</p>}
+          </div>
+          <button
+            className="icon-button"
+            aria-label="Close dialog"
+            onClick={onClose}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   // undefined while the saved session is being checked with the server.
   const [account, setAccount] = useState<Account | null | undefined>(undefined)
@@ -206,6 +878,11 @@ export default function App() {
   if (!account)
     return (
       <AuthPage
+        renderMap={(openDemo) => {
+          const [latitude, longitude] = demoLocationCoordinates[japanDemoLocations[0]]
+          return <FloodMap large family={[]} language={language} locationLabel={japanDemoLocations[0]}
+            userPosition={{ latitude, longitude, isDevice: false }} onPlan={openDemo} />
+        }}
         onAuthenticated={setAccount}
         renderIcon={(name) => <Icon name={name} />}
         language={language}
@@ -220,6 +897,19 @@ export default function App() {
       onProfileChange={(profile) => {
         setAccount((current) => current && { ...current, profile })
         updateAccountProfile(account, profile)
+          .then(applyServerAccount)
+          .catch(handleSyncError)
+      }}
+      onLocationChange={(consent, location) => {
+        setAccount(
+          (current) =>
+            current && {
+              ...current,
+              locationConsent: consent,
+              location: location ?? current.location,
+            },
+        )
+        updateAccountLocation(account, consent, location)
           .then(applyServerAccount)
           .catch(handleSyncError)
       }}
@@ -240,6 +930,7 @@ function Dashboard({
   language,
   onLanguageChange,
   onProfileChange,
+  onLocationChange,
   onSessionExpired,
   onSignOut,
 }: {
@@ -247,12 +938,69 @@ function Dashboard({
   language: Language
   onLanguageChange: (language: Language) => void
   onProfileChange: (profile: AccountProfile) => void
+  onLocationChange: (
+    consent: LocationConsent,
+    location?: RegisteredLocation,
+  ) => void
   onSessionExpired: () => void
   onSignOut: () => void
 }) {
   const t = (text: string) => translate(language, text)
-  const ja = language === "ja"
+  const initials = account.name
+    .split(/\s+/)
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase()
+  const [page, setPage] = useState("Overview")
+  // Newly created accounts are asked to share their location on first load.
+  const [modal, setModal] = useState<string | null>(() =>
+    account.locationConsent === "pending" ? "location-permission" : null,
+  )
+  const [safe, setSafe] = useState(false)
   const [toast, setToast] = useState("")
+  const [family, setFamily] = useState(() =>
+    initialFamily.map((member, index) =>
+      index === 0
+        ? { ...member, initials, identifier: `@${account.username}` }
+        : member,
+    ),
+  )
+  const [invite, setInvite] = useState("")
+  const [downloads, setDownloads] = useState<string[]>(() => {
+    try {
+      return JSON.parse(
+        localStorage.getItem(`floodguard.offline.${account.id}`) || "[]",
+      )
+    } catch {
+      return []
+    }
+  })
+  const [savingArea, setSavingArea] = useState<string | null>(null)
+  const registeredLocationLabel = account.location
+    ? formatCoordinates(account.location)
+    : null
+  const [currentLocation, setCurrentLocation] = useState(
+    registeredLocationLabel ?? japanDemoLocations[0],
+  )
+  const demoCoordinates =
+    demoLocationCoordinates[currentLocation] ??
+    demoLocationCoordinates[japanDemoLocations[0]]
+  const mapUserPosition: MapUserPosition =
+    account.location && currentLocation === registeredLocationLabel
+      ? {
+          latitude: account.location.latitude,
+          longitude: account.location.longitude,
+          accuracy: account.location.accuracy,
+          isDevice: true,
+        }
+      : {
+          latitude: demoCoordinates[0],
+          longitude: demoCoordinates[1],
+          isDevice: false,
+        }
+  const [locating, setLocating] = useState(false)
+  const [locationError, setLocationError] = useState("")
   const [stage, setStage] = useState("Before a flood")
   const [checked, setChecked] = useState<string[]>(() => {
     try {
@@ -276,6 +1024,372 @@ function Dashboard({
     },
   )
   const [customDraft, setCustomDraft] = useState("")
+  const [notifications, setNotifications] = useState(() => {
+    try {
+      return (
+        localStorage.getItem(`mizualert.notifications.${account.id}`) ===
+          "true" &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      )
+    } catch {
+      return false
+    }
+  })
+  const [notificationPermission, setNotificationPermission] =
+    useState<NotificationPermission | "unsupported">(() =>
+      "Notification" in window ? Notification.permission : "unsupported",
+    )
+  const [routeStarted, setRouteStarted] = useState(false)
+  const ja = language === "ja"
+  const simplifiedMode =
+    account.profile === "accessibility" ||
+    account.profile === "senior" ||
+    account.profile === "kids"
+  const seniorMode =
+    account.profile === "accessibility" || account.profile === "senior"
+  const kidsMode = account.profile === "kids"
+  const visibleNavItems =
+    account.profile === "standard"
+      ? navItems
+      : navItems.filter(
+          (item) =>
+            !["Flood preparedness", "Offline maps"].includes(item.label) &&
+            !(kidsMode && item.label === "Evacuation routes"),
+        )
+  useEffect(() => {
+    if (!visibleNavItems.some((item) => item.label === page)) {
+      setPage("Overview")
+    }
+  }, [page, visibleNavItems])
+  const [distressActive, setDistressActive] = useState(false)
+  const rainfallProfiles = [
+    {
+      level: "Light rain",
+      rate: "15 mm/hr",
+      impact: "Drainage keeps up for now, but low roads can still become slick.",
+      risk: "Low",
+      tone: "mint",
+    },
+    {
+      level: "Moderate rain",
+      rate: "42 mm/hr",
+      impact: "Runoff rises quickly and slower routes may become harder to use.",
+      risk: "Elevated",
+      tone: "amber",
+    },
+    {
+      level: "Heavy rain",
+      rate: "78 mm/hr",
+      impact: "Flooding risk escalates sharply; evacuation timing matters most.",
+      risk: "Severe",
+      tone: "rose",
+    },
+  ]
+  const trafficOptions = [
+    {
+      name: "North embankment route",
+      time: "12 min",
+      traffic: "18% less traffic",
+      note: "More reliable for wheelchairs and slower-moving groups.",
+    },
+    {
+      name: "Komatsugawa connector",
+      time: "15 min",
+      traffic: "12% less traffic",
+      note: "Good alternative if the riverside road is congested.",
+    },
+  ]
+  useEffect(() => {
+    if (toast) {
+      const id = setTimeout(() => setToast(""), 4500)
+      return () => clearTimeout(id)
+    }
+  }, [toast])
+  useEffect(() => {
+    localStorage.setItem(
+      `floodguard.offline.${account.id}`,
+      JSON.stringify(downloads),
+    )
+  }, [account.id, downloads])
+  useEffect(() => {
+    localStorage.setItem(
+      `floodguard.checks.${account.id}`,
+      JSON.stringify(checked),
+    )
+  }, [account.id, checked])
+  useEffect(() => {
+    localStorage.setItem(
+      `floodguard.custom-checks.${account.id}`,
+      JSON.stringify(customItems),
+    )
+  }, [account.id, customItems])
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `mizualert.notifications.${account.id}`,
+        String(notifications),
+      )
+    } catch {
+      // Notification preference remains active for the current session.
+    }
+  }, [account.id, notifications])
+  // Keep the checklist, offline areas and alert preference in sync with the
+  // account on the server. The localStorage copies above let the dashboard show
+  // something right away; the server's copy replaces them once it arrives, and
+  // nothing is saved to the server until then so stale local data can't
+  // overwrite it. The demo account stays local.
+  const syncedData = useRef<string | null>(null)
+  useEffect(() => {
+    if (account.id === "demo") return
+    let active = true
+    loadAccountData()
+      .then((data) => {
+        if (!active) return
+        const synced: AccountData = {
+          downloads: data.downloads,
+          checked: data.checked,
+          customItems: data.customItems,
+          notifications:
+            data.notifications &&
+            "Notification" in window &&
+            Notification.permission === "granted",
+        }
+        syncedData.current = JSON.stringify(synced)
+        setDownloads(synced.downloads)
+        setChecked(synced.checked)
+        setCustomItems(synced.customItems)
+        setNotifications(synced.notifications)
+      })
+      .catch((error) => {
+        if (!active) return
+        if (error instanceof ApiError && error.status === 401) onSessionExpired()
+        else console.error("Could not load saved account data:", error)
+      })
+    return () => {
+      active = false
+    }
+    // onSessionExpired is recreated on every render; reload only per account.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account.id])
+  useEffect(() => {
+    if (account.id === "demo" || syncedData.current === null) return
+    const data: AccountData = { downloads, checked, customItems, notifications }
+    const serialized = JSON.stringify(data)
+    if (serialized === syncedData.current) return
+    const timer = window.setTimeout(() => {
+      saveAccountData(data)
+        .then(() => {
+          syncedData.current = serialized
+        })
+        .catch((error) => {
+          if (error instanceof ApiError && error.status === 401) onSessionExpired()
+          else console.error("Could not save account data:", error)
+        })
+    }, 600)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account.id, downloads, checked, customItems, notifications])
+  useEffect(() => {
+    if (
+      !notifications ||
+      notificationPermission !== "granted" ||
+      !("Notification" in window)
+    )
+      return
+    const alertKey = `mizualert.danger-alert.${account.id}`
+    if (sessionStorage.getItem(alertKey)) return
+    try {
+      const notification = new Notification("MizuAlert demo · Simulated flood warning", {
+        body: `Practice alert for ${currentLocation}. This is a simulation.`,
+        tag: "mizualert-active-flood-warning",
+      })
+      notification.onclick = () => window.focus()
+      sessionStorage.setItem(alertKey, "sent")
+    } catch {
+      setToast(
+        "Your browser allowed notifications but could not display this demo alert.",
+      )
+    }
+  }, [account.id, currentLocation, notificationPermission, notifications])
+  async function toggleDangerNotifications() {
+    if (notifications) {
+      setNotifications(false)
+      setToast("Automatic danger notifications are paused.")
+      return
+    }
+    if (!("Notification" in window)) {
+      setNotificationPermission("unsupported")
+      setToast("Browser notifications are not supported on this device.")
+      return
+    }
+    const permission = await Notification.requestPermission()
+    setNotificationPermission(permission)
+    if (permission === "granted") {
+      sessionStorage.removeItem(`mizualert.danger-alert.${account.id}`)
+      setNotifications(true)
+      setToast("Automatic danger notifications are now enabled.")
+    } else {
+      setNotifications(false)
+      setToast(
+        permission === "denied"
+          ? "Notifications are blocked. Enable them in your browser settings."
+          : "Notification permission was not granted.",
+      )
+    }
+  }
+  function requestDeviceLocation() {
+    if (!("geolocation" in navigator)) {
+      setLocationError("Location services are not supported on this device.")
+      return
+    }
+    if (!window.isSecureContext) {
+      setLocationError(
+        "Location sharing needs a secure connection (HTTPS or localhost).",
+      )
+      return
+    }
+    setLocating(true)
+    setLocationError("")
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const location: RegisteredLocation = {
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracy: Math.round(position.coords.accuracy),
+          capturedAt: new Date().toISOString(),
+        }
+        setLocating(false)
+        try {
+          onLocationChange("granted", location)
+        } catch {
+          setLocationError("We couldn't save your location. Please try again.")
+          return
+        }
+        setCurrentLocation(formatCoordinates(location))
+        setModal(null)
+        setToast("Your location has been registered.")
+      },
+      (error) => {
+        setLocating(false)
+        if (error.code === error.PERMISSION_DENIED) {
+          onLocationChange("denied")
+          setModal(null)
+          setToast(
+            "Location access was blocked. You can enable it later in your browser settings.",
+          )
+        } else {
+          setLocationError(
+            error.code === error.TIMEOUT
+              ? "Finding your location took too long. Please try again."
+              : "Your location is unavailable right now. Please try again.",
+          )
+        }
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    )
+  }
+  function skipLocationPrompt() {
+    if (account.locationConsent === "pending") onLocationChange("skipped")
+    setLocationError("")
+    setModal(null)
+  }
+  function checkIn() {
+    setSafe(!safe)
+    setToast(
+      safe
+        ? (ja ? "安否確認を取り消しました。" : "Check-in cleared.")
+        : (ja ? "練習ができました。実際の通知は送信されません。" : "Practice check-in complete. No message was sent."),
+    )
+  }
+  function toggleDistressAlert() {
+    const next = !distressActive
+    setDistressActive(next)
+    setToast(
+      next
+        ? (ja ? "訓練用の支援リクエストです。実際には送信されません。" : "Practice only. No assistance request was sent.")
+        : (ja ? "練習を終了しました。" : "Practice request cleared."),
+    )
+  }
+  const safeCount = family.filter((member, index) => index === 0 ? safe : member.status === "Safe").length
+  const familyCard = (
+    <section className="card family-card">
+      <div className="card-header">
+        <div className="section-title">
+          <Icon name="users" size={19} />
+          <h2>{t("My family")}</h2>
+          <span className="count">{family.length}</span>
+        </div>
+        <button
+          className="subtle-icon"
+          aria-label="Invite a family member"
+          onClick={() => setModal("invite")}
+        >
+          <Icon name="plus" size={20} />
+        </button>
+      </div>
+      <div className="family-summary">
+        <span className="status-dot" />
+        {ja ? `${family.length}人中${safeCount}人の無事を確認` : `${safeCount} of ${family.length} members marked safe`}
+      </div>
+      <div className="family-list">
+        {family.map((member, index) => (
+          <div className="family-member" key={member.identifier}>
+            <div className={`avatar ${member.color}`}>
+              {member.initials}
+              {(member.status === "Safe" || (index === 0 && safe)) && (
+                <span className="avatar-check">
+                  <Icon name="check" size={8} />
+                </span>
+              )}
+            </div>
+            <div className="member-info">
+              <div className="member-name">
+                {index === 0 ? account.name : member.name}
+                {index === 0 && <span className="you-tag">{t("You")}</span>}
+                <span className="member-time">{member.time}</span>
+              </div>
+              <span className="member-identifier">{member.identifier}</span>
+              <p>{t(member.location)}</p>
+              <span
+                className={`member-status ${
+                  member.status === "Safe" || (index === 0 && safe)
+                    ? "safe"
+                    : "waiting"
+                }`}
+              >
+                {index === 0
+                  ? safe
+                    ? t("Marked safe")
+                    : t("Not checked in")
+                  : t(member.status)}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+      {!(simplifiedMode && page === "Overview") && <button
+        className={`safe-button ${safe ? "checked-in" : ""}`}
+        onClick={checkIn}
+      >
+        <Icon name="shield" size={18} />
+        {safe ? t("You're marked safe") : t("Mark myself as safe")}
+        {safe && <Icon name="check" size={17} />}
+      </button>}
+      {!kidsMode && <button
+        className={`safe-button distress-button ${distressActive ? "checked-in" : ""}`}
+        onClick={toggleDistressAlert}
+      >
+        <Icon name="warning" size={18} />
+        {distressActive
+          ? (ja ? "支援依頼の練習を終了" : "End practice request")
+          : (ja ? "移動支援の依頼を練習" : "Practice requesting mobility support")}
+      </button>}
+      <p className="family-footnote">
+        {ja ? "練習用です。通知や支援依頼は送信されません。" : "Practice only. No messages or help requests are sent."}
+      </p>
+    </section>
+  )
   const preparationItems: Record<string, string[]> = {
     "Before a flood": [
       "Pack an emergency kit with water, food, and medication",
@@ -311,7 +1425,7 @@ function Dashboard({
         (existing) => existing.toLowerCase() === item.toLowerCase(),
       )
     ) {
-      setToast(ja ? "登録済みです。" : "Already on your list.")
+      setToast("That checklist item is already included.")
       return
     }
     setCustomItems({
@@ -319,388 +1433,1499 @@ function Dashboard({
       [stage]: [...(customItems[stage] || []), item],
     })
     setCustomDraft("")
-    setToast("")
+    setToast("Your checklist item was added.")
   }
-  const guest = account.id === "demo"
-  const [view, setView] = useState<"overview" | "routes" | "list">("overview")
-  const [point, setPoint] = useState<[number, number]>()
-  const [positionStatus, setPositionStatus] = useState("")
-  const [message, setMessage] = useState("")
-  const [shareStatus, setShareStatus] = useState("")
-  const [sync, setSync] = useState(guest ? "local" : "loading")
-  const lastSaved = useRef("")
-  const queue = useRef(Promise.resolve())
-  useEffect(() => {
-    if (guest) return
-    let active = true
-    loadAccountData()
-      .then((data) => {
-        if (!active) return
-        lastSaved.current = JSON.stringify({
-          checked: data.checked,
-          customItems: data.customItems,
-        })
-        setChecked(data.checked)
-        setCustomItems(data.customItems)
-        setSync("ready")
-      })
-      .catch((err) => {
-        if (!active) return
-        if (err instanceof ApiError && err.status === 401) onSessionExpired()
-        else setSync("local")
-      })
-    return () => {
-      active = false
-    }
-  }, [account.id, guest])
-  useEffect(() => {
-    if (sync === "loading") return
-    try {
-      localStorage.setItem(
-        "floodguard.checks." + account.id,
-        JSON.stringify(checked),
+  function saveOfflineArea(area: string) {
+    setSavingArea(area)
+    window.setTimeout(() => {
+      setDownloads((current) =>
+        current.includes(area) ? current : [...current, area],
       )
-      localStorage.setItem(
-        "floodguard.custom-checks." + account.id,
-        JSON.stringify(customItems),
-      )
-    } catch {
-      setToast(ja ? "端末に保存できません。" : "Device storage unavailable.")
-    }
-    const snapshot = JSON.stringify({ checked, customItems })
-    if (sync !== "ready" || snapshot === lastSaved.current) return
-    lastSaved.current = snapshot
-    queue.current = queue.current
-      .then(async () => {
-        await saveAccountData({ checked, customItems })
-      })
-      .catch((err) => {
-        if (err instanceof ApiError && err.status === 401) onSessionExpired()
-        else setSync("local")
-      })
-  }, [sync, checked, customItems, account.id])
-  function locate() {
-    if (!navigator.geolocation) {
-      setPositionStatus(
-        ja ? "位置情報を利用できません" : "Location unavailable",
-      )
-      return
-    }
-    setPositionStatus(ja ? "位置情報を取得中…" : "Locating…")
-    navigator.geolocation.getCurrentPosition(
-      ({ coords, timestamp }) => {
-        setPoint([coords.latitude, coords.longitude])
-        setPositionStatus(
-          new Date(timestamp).toLocaleTimeString(ja ? "ja-JP" : "en-GB") +
-            " · ±" +
-            Math.round(coords.accuracy) +
-            " m",
-        )
-      },
-      () =>
-        setPositionStatus(
-          ja
-            ? "位置を取得できません。端末の設定をご確認ください。"
-            : "Location unavailable. Check device permissions.",
-        ),
-      { timeout: 12000, enableHighAccuracy: true },
-    )
+      setSavingArea(null)
+      setToast(`${area} is ready for offline use on this device.`)
+    }, 700)
   }
-  async function share() {
-    const text = message.trim()
-    if (!text) return
-    try {
-      if (navigator.share) {
-        await navigator.share({ text })
-        setShareStatus(
-          ja
-            ? "共有操作が終了しました。到達は確認できません。"
-            : "Sharing closed. Delivery is unconfirmed.",
-        )
-      } else {
-        await navigator.clipboard.writeText(text)
-        setShareStatus(
-          ja
-            ? "コピーしました。連絡アプリに貼り付けて送信してください。"
-            : "Copied. Paste and send in your messaging app.",
-        )
-      }
-    } catch {
-      setShareStatus(
-        ja ? "共有を完了できませんでした。" : "Sharing did not complete.",
-      )
-    }
-  }
-  const kids = account.profile === "kids"
-  const tabs = [
-    ["overview", "grid", ja ? "防災情報" : "Overview"],
-    ["routes", "route", ja ? "避難ルート" : "Evacuation"],
-    ["list", "book", ja ? "防災リスト" : "Checklist"],
-  ] as const
-  const sources = [
-    [
-      "bell",
-      ja ? "気象庁" : "Japan Meteorological Agency",
-      ja ? "地域の警報・注意報" : "Weather warnings",
-      "https://www.jma.go.jp/bosai/",
-    ],
-    [
-      "cloud",
-      ja ? "国土交通省" : "MLIT",
-      ja ? "河川水位・川の防災情報" : "River levels",
-      "https://www.river.go.jp/",
-    ],
-    [
-      "map",
-      ja ? "国土地理院" : "GSI Japan",
-      ja ? "ハザードマップ" : "Hazard maps",
-      "https://disaportal.gsi.go.jp/",
-    ],
-  ] as const
-  const family = (
-    <section className="ops-panel ops-message">
-      <h2>
-        <Icon name="users" />
-        {kids
-          ? ja
-            ? "かぞくに つたえる"
-            : "Tell my family"
-          : ja
-            ? "家族への連絡"
-            : "Family message"}
-      </h2>
-      <textarea
-        aria-label={ja ? "メッセージ" : "Message"}
-        placeholder={
-          ja ? "今の状況や居場所を入力" : "Write your status or meeting point"
-        }
-        value={message}
-        onChange={(e) => {
-          setMessage(e.target.value)
-          setShareStatus("")
-        }}
-      />
-      <button
-        className="ops-primary"
-        disabled={!message.trim()}
-        onClick={share}
-      >
-        {typeof navigator.share === "function"
-          ? ja
-            ? "共有先を選ぶ"
-            : "Choose how to share"
-          : ja
-            ? "メッセージをコピー"
-            : "Copy message"}
-      </button>
-      <small role="status">
-        {shareStatus ||
-          (ja
-            ? "宛先を選んでご自身で送信してください。自動送信はありません。"
-            : "Choose a recipient and send it yourself. Nothing is sent automatically.")}
-      </small>
-    </section>
+  const offlineContent = (
+    <div className="offline-list">
+      <div className="offline-summary">
+        <div>
+          <strong>{downloads.length} of 3 areas available offline</strong>
+          <span>
+            {account.id === "demo"
+              ? "Saved in this browser for the demo account."
+              : "Your saved areas are synced to your account."}
+          </span>
+        </div>
+        <span>
+          {downloads.reduce(
+            (total, area) =>
+              total +
+              [24, 18, 32][
+                ["Edogawa Ward", "Koto Ward", "Katsushika Ward"].indexOf(area)
+              ],
+            0,
+          )}{" "}
+          MB used
+        </span>
+      </div>
+      {["Edogawa Ward", "Koto Ward", "Katsushika Ward"].map((area, i) => (
+        <div className="offline-item" key={area}>
+          <div className="offline-icon">
+            <Icon name="map" size={24} />
+          </div>
+          <div>
+            <h3>{area}</h3>
+            <p>{[24, 18, 32][i]} MB · Roads, shelters & essential locations</p>
+            {downloads.includes(area) && (
+              <span className="download-status">
+                <Icon name="check" size={13} /> Ready offline · Updated today
+              </span>
+            )}
+          </div>
+          <div className="offline-actions">
+            <button
+              className={
+                downloads.includes(area) ? "outline-button" : "primary-button"
+              }
+              disabled={savingArea === area}
+              onClick={() => saveOfflineArea(area)}
+            >
+              <Icon
+                name={downloads.includes(area) ? "check" : "download"}
+                size={16}
+              />
+              {savingArea === area
+                ? "Saving…"
+                : downloads.includes(area)
+                  ? "Update map"
+                  : "Save offline"}
+            </button>
+            {downloads.includes(area) && (
+              <button
+                className="remove-map-button"
+                onClick={() => {
+                  setDownloads(downloads.filter((saved) => saved !== area))
+                  setToast(`${area} was removed from offline maps.`)
+                }}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+      <div className="info-note">
+        <Icon name="help" size={18} />
+        <p>
+          Saved maps stay available in this browser after you close the app.
+          They contain simulated roads and shelters and are not suitable for
+          emergency navigation.
+        </p>
+      </div>
+    </div>
   )
   return (
-    <div className="ops" lang={language} data-mode={account.profile}>
-      <header className="ops-head">
-        <div>
-          <button aria-label="MizuAlert" onClick={() => setView("overview")}>
-            <Watermark />
-          </button>
-          <nav>
-            {tabs.map(([id, icon, label]) => (
-              <button
-                key={id}
-                aria-pressed={view === id}
-                onClick={() => setView(id)}
-              >
-                <Icon name={icon} size={18} />
-                {label}
-              </button>
-            ))}
-          </nav>
-          <div>
-            <button onClick={() => onLanguageChange(ja ? "en" : "ja")}>
-              {ja ? "English" : "日本語"}
-            </button>
+    <div className="app-shell" data-mode={seniorMode ? "senior" : account.profile}>
+      <aside className="sidebar">
+        <a
+          className="brand"
+          href="#"
+          onClick={(e) => {
+            e.preventDefault()
+            setPage("Overview")
+          }}
+        >
+          <Watermark />
+        </a>
+        <div className="workspace-label">{t("YOUR SAFETY COMPANION")}</div>
+        <nav aria-label="Main navigation">
+          {visibleNavItems.map((item) => (
             <button
-              onClick={() => {
-                onSignOut()
-                window.scrollTo(0, 0)
-              }}
+              key={item.label}
+              className={`nav-item ${page === item.label ? "selected" : ""}`}
+              onClick={() => setPage(item.label)}
             >
-              {guest ? (ja ? "ホーム" : "Home") : t("Sign out")}
+              <Icon name={item.icon} size={20} />
+              {t(item.label)}
+
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          {!simplifiedMode && <div className="prepared-card">
+            <span className="prepared-icon">
+              <Icon name="shield" size={22} />
+            </span>
+            <h3>
+              {ja ? "水害への備え" : "Household checklist"}
+            </h3>
+            <p>{ja ? "持ち出し品や家族の集合場所を確認しましょう。" : "Review your supplies and family meeting point."}</p>
+            <button onClick={() => setPage("Flood preparedness")}>
+              {ja ? "リストを確認" : "View checklist"} <Icon name="arrow" size={16} />
+            </button>
+          </div>}
+          <button className="nav-item" onClick={() => setModal("settings")}>
+            <Icon name="settings" size={19} />
+            {t("Settings")}
+          </button>
+          <button className="nav-item" onClick={() => setModal("help")}>
+            <Icon name="help" size={19} />
+            {t("Help & resources")}
+          </button>
+          <div className="profile">
+            <div className="avatar olive">{initials}</div>
+            <div>
+              <strong>{account.name}</strong>
+              <span>@{account.username}</span>
+            </div>
+            <button
+              className="subtle-icon"
+              aria-label="Account settings"
+              onClick={() => setModal("settings")}
+            >
+              <Icon name="chevron" size={16} />
             </button>
           </div>
         </div>
-      </header>
-      <main>
-        <section className="ops-intro">
-          <div>
-            <span>
-              {guest ? (ja ? "ゲスト" : "Guest") : account.name} / MizuAlert
-            </span>
-            <h1>{tabs.find(([id]) => id === view)?.[2]}</h1>
-            <p>
-              {ja
-                ? "警報・避難情報は気象庁と自治体の最新の発表をご確認ください。"
-                : "Check current warnings and evacuation notices with JMA and your local authorities."}
-            </p>
+      </aside>
+      <div className="main-shell">
+        <header className="topbar">
+          <div className="breadcrumb">
+            {t("Workspace")} <Icon name="chevron" size={13} />
+            <span>{t(page)}</span>
           </div>
-          <DemoModes
-            language={language}
-            value={account.profile}
-            onChange={onProfileChange}
-          />
-        </section>
-        <div className="ops-grid">
-          <div className="ops-column">
-            {view !== "list" && (
-              <section className="ops-position">
-                <button onClick={locate}>
-                  <Icon name="locate" />
-                  {ja ? "現在地を取得" : "Locate me"}
-                </button>
-                <span role="status">
-                  {positionStatus ||
-                    (ja
-                      ? "許可した場合のみ取得・アカウントに保存しません"
-                      : "Only on request · Not saved to your account")}
-                </span>
-              </section>
-            )}
-            {view === "overview" && (
-              <>
-                {kids && family}
-                <section className="ops-panel ops-map">
-                  <RainMap language={language} point={point} />
-                </section>
+          <div className="topbar-right">
+            <div className="language-switch" aria-label="Language selection">
+              <button
+                className={language === "en" ? "active" : ""}
+                aria-pressed={language === "en"}
+                onClick={() => onLanguageChange("en")}
+              >
+                EN
+              </button>
+              <button
+                className={language === "ja" ? "active" : ""}
+                aria-pressed={language === "ja"}
+                onClick={() => onLanguageChange("ja")}
+              >
+                日本語
+              </button>
+            </div>
+            <button
+              className="location-control"
+              onClick={() => setModal("location")}
+            >
+              <Icon name="pin" size={16} />
+              {currentLocation}
+              <Icon name="chevron" size={12} />
+            </button>
+            <span className="topbar-divider" />
+            <button
+              className="notification-button"
+              aria-label="View notifications"
+              onClick={() => setModal("alerts")}
+            >
+              <Icon name="bell" size={20} />
+              <i />
+            </button>
+            <button
+              className="top-avatar avatar olive"
+              aria-label="Open profile settings"
+              onClick={() => setModal("settings")}
+            >
+              {initials}
+            </button>
+          </div>
+        </header>
+        <main>
+          {account.id === "demo" && <section className="demo-bar">
+            <strong>{ja ? "デモモード" : "Demo mode"}</strong>
+            <DemoModes language={language} value={account.profile} onChange={(mode) => {
+              if (mode === account.profile) return
+              setPage("Overview")
+              setRouteStarted(false)
+              setToast("")
+              onProfileChange(mode)
+            }}/>
+            <button className="exit-demo" onClick={onSignOut}>{ja ? "デモを終了" : "Exit demo"}</button>
+          </section>}
+          <div className="page-heading">
+            <div>
+              {page === "Overview" && (
+                <div className="welcome-heading">
+                  {language === "ja"
+                    ? `${account.name}さん、ようこそ`
+                    : `Welcome, ${account.name}`}
+                </div>
+              )}
+              <h1>
+                {page === "Overview"
+                  ? simplifiedMode
+                    ? account.profile === "kids"
+                      ? (ja ? "かぞくに つたえよう" : "Tell your family you’re safe")
+                      : (ja ? "防災メニュー" : "Safety overview")
+                    : language === "ja" ? "防災ダッシュボード" : "Preparedness dashboard"
+                  : page === "Flood map"
+                    ? t("A clearer view of what’s nearby.")
+                    : page === "Evacuation routes"
+                      ? t("Find your way to safer ground.")
+                      : page === "My family"
+                        ? t("Together, even when you're apart.")
+                        : page === "Flood preparedness"
+                          ? t("Ready before the rain.")
+                          : t("Stay connected. Even offline.")}
+              </h1>
+              <p>
+                {page === "Overview"
+                  ? simplifiedMode
+                    ? account.profile === "kids"
+                      ? (ja ? "おとなと いっしょに れんしゅうしよう。ほんとうの れんらくは とどきません。" : "Practice with a grown-up. No messages will be sent.")
+                      : (ja ? "訓練用の画面です。警報や家族の情報は架空です。" : "Practice only. Warnings and family updates are simulated.")
+                    : language === "ja"
+                      ? "警報、避難所、家族の安否は訓練用です。"
+                      : "Alerts, shelter locations and family updates are simulated."
+                  : page === "My family"
+                    ? t("A little reassurance for the people who matter most.")
+                    : page === "Flood preparedness"
+                      ? t(
+                          "Small steps today make a big difference when it matters.",
+                        )
+                      : page === "Offline maps"
+                        ? t(
+                            "Keep essential locations within reach, wherever you are.",
+                          )
+                        : t(
+                            "Know your surroundings and make an informed plan.",
+                          )}
+              </p>
+            </div>
+            <div className="live-status">
+              <span className="live-dot" />
+              {t("Demo mode")}
+              <span className="last-update">{t("Illustrative data")}</span>
+            </div>
+          </div>
+          {!kidsMode && (page === "Overview" ||
+            page === "Flood map" ||
+            page === "Evacuation routes") && (
+            <div className="warning-banner">
+              <div className="warning-symbol">
+                <Icon name="warning" size={23} />
+              </div>
+              <div>
+                <h3>
+                  {language === "ja" ? "洪水警報の例" : "Sample flood warning"}{" "}
+                  <span className="warning-label">{language === "ja" ? "訓練" : "SIMULATION"}</span>
+                </h3>
+                <p>
+                  {t(
+                    "Rising water levels near the Arakawa River. Stay alert and avoid low-lying areas.",
+                  )}
+                </p>
+              </div>
+              <button onClick={() => setModal("warning")}>
+                {t("View warning")} <Icon name="arrow" size={16} />
+              </button>
+              {!notifications && (
                 <button
-                  className="ops-route-link"
-                  onClick={() => setView("routes")}
+                  className="enable-alerts-button"
+                  onClick={toggleDangerNotifications}
                 >
-                  <Icon name="route" />
-                  {ja ? "避難ルートを確認" : "Explore evacuation routes"}
-                  <Icon name="arrow" />
+                  <Icon name="bell" size={16} />
+                  {ja ? "訓練用の通知をオン" : "Enable demo notifications"}
                 </button>
-              </>
-            )}
-            {view === "routes" && <Evacuation ja={ja} point={point} />}
-            {view === "list" && (
-              <section className="ops-panel ops-list">
-                <h2>
-                  {t("Your flood-ready checklist")}{" "}
-                  <span>
-                    {
-                      visibleChecklistItems.filter((i) => checked.includes(i))
-                        .length
-                    }{" "}
-                    / {visibleChecklistItems.length}
-                  </span>
-                </h2>
-                <div className="ops-tabs">
-                  {Object.keys(preparationItems).map((s) => (
+              )}
+            </div>
+          )}
+          {page === "Overview" && simplifiedMode && (
+            <div className="simple-overview">
+              <section className="simple-actions">
+                <h2>{kidsMode ? (ja ? "やってみよう" : "Let’s practice") : (ja ? "よく使う操作" : "Quick actions")}</h2>
+                <button className="check-action" onClick={checkIn} aria-pressed={safe}>
+                  <Icon name={safe ? "check" : "shield"} size={26}/>
+                  {safe ? (ja ? "安否確認ずみ・取り消す" : "Checked in · Undo") : kidsMode ? (ja ? "ぶじだよ" : "I’m safe") : t("Mark myself as safe")}
+                </button>
+                <button onClick={()=>setPage("My family")}><Icon name="users"/>{kidsMode && ja ? "かぞくを みる" : t("My family")}<Icon name="chevron"/></button>
+                <button onClick={()=>setPage("Flood map")}><Icon name="map"/>{kidsMode && ja ? "ちずを みる" : t("Flood map")}<Icon name="chevron"/></button>
+                {seniorMode && <button onClick={()=>setPage("Evacuation routes")}><Icon name="route"/>{t("Evacuation routes")}<Icon name="chevron"/></button>}
+              </section>
+              {familyCard}
+            </div>
+          )}
+          {page === "Overview" && !simplifiedMode && (
+            <>
+              <div className="stats-grid">
+                <div className="stat-card">
+                  <div className="stat-icon amber">
+                    <Icon name="warning" size={22} />
+                  </div>
+                  <div>
+                    <span className="stat-label">
+                      {t("Current risk level")}
+                    </span>
+                    <div className="stat-value">
+                      {t("Moderate")}
+                      <span className="risk-tag">{t("Stay alert")}</span>
+                    </div>
+                    <p>{t("Based on conditions near you")}</p>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-icon blue">
+                    <Icon name="pin" size={22} />
+                  </div>
+                  <div>
+                    <span className="stat-label">
+                      {t("Nearest flood zone")}
+                    </span>
+                    <div className="stat-value">
+                      1.3 <span className="value-unit">km away</span>
+                    </div>
+                    <p>Arakawa River · West of you</p>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-icon mint">
+                    <Icon name="shield" size={23} />
+                  </div>
+                  <div>
+                    <span className="stat-label">
+                      {t("Nearest evacuation shelter")}
+                    </span>
+                    <div className="stat-value">
+                      2.6 <span className="value-unit">km away</span>
+                    </div>
+                    <p>
+                      Komatsugawa Sakura Hall{" "}
+                      <span className="open-tag">Open</span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+              {!simplifiedMode && (
+                <div className="support-grid">
+                  <section className="card rainfall-card">
+                    <div className="card-header">
+                      <div className="section-title">
+                        <Icon name="cloud" size={19} />
+                        <h2>{t("Rain radar")}</h2>
+                      </div>
+                      <span className="live-pill">
+                        {language === "ja" ? "訓練" : "DEMO"}
+                      </span>
+                    </div>
+                    <div className="rainfall-summary">
+                      <div>
+                        <strong>78 mm/hr</strong>
+                        <span>{t("Heavy rain")}</span>
+                      </div>
+                      <span className="risk-tag severe-risk">
+                        {t("Severe")}
+                      </span>
+                    </div>
+                    <div className="rainfall-list">
+                      {rainfallProfiles.map((profile) => (
+                        <div key={profile.level} className="rainfall-row">
+                          <div>
+                            <strong>{t(profile.level)}</strong>
+                            <span>{profile.rate}</span>
+                          </div>
+                          <small className={`tone-${profile.tone}`}>
+                            {t(profile.risk)}
+                          </small>
+                          <p>{t(profile.impact)}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                  <section className="card traffic-card">
+                    <div className="card-header">
+                      <div className="section-title">
+                        <Icon name="route" size={19} />
+                        <h2>{t("Traffic information")}</h2>
+                      </div>
+                    </div>
+                    <div className="traffic-list">
+                      {trafficOptions.map((route) => (
+                        <div key={route.name} className="traffic-row">
+                          <strong>{t(route.name)}</strong>
+                          <div>
+                            <span>{route.time}</span>
+                            <small>{route.traffic}</small>
+                          </div>
+                          <p>{t(route.note)}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                </div>
+              )}
+              <div className="dashboard-grid">
+                <section className="card map-card">
+                  <div className="card-header">
+                    <div className="section-title">
+                      <Icon name="map" size={19} />
+                      <h2>{t("Flood activity near you")}</h2>
+                    </div>
                     <button
-                      key={s}
-                      aria-pressed={stage === s}
-                      onClick={() => setStage(s)}
+                      className="text-button"
+                      onClick={() => setPage("Flood map")}
                     >
-                      {t(s)}
+                      {t("Explore map")} <Icon name="external" size={14} />
+                    </button>
+                  </div>
+                  <FloodMap
+                    family={family}
+                    language={language}
+                    locationLabel={currentLocation}
+                    userPosition={mapUserPosition}
+                    onPlan={() => setModal("route")}
+                    onStartEvacuation={() => {
+                      setRouteStarted(true)
+                      setPage("Evacuation routes")
+                      setModal("route")
+                    }}
+                  />
+                  <div className="map-footer">
+                    <div>
+                      <span className="route-mini-icon">
+                        <Icon name="route" size={20} />
+                      </span>
+                      <div>
+                        <strong>{t("A safer route, when you need it.")}</strong>
+                        <p>{t("Find your nearest shelter and plan ahead.")}</p>
+                      </div>
+                    </div>
+                    <button
+                      className="outline-button"
+                      onClick={() => setModal("route")}
+                    >
+                      {t("Plan evacuation")} <Icon name="arrow" size={15} />
+                    </button>
+                  </div>
+                </section>
+                {familyCard}
+              </div>
+              <div className="bottom-grid">
+                <section className="card updates-card">
+                  <div className="card-header">
+                    <div className="section-title">
+                      <Icon name="clock" size={18} />
+                      <h2>{t("Latest updates")}</h2>
+                      <span className="live-pill">
+                        <span className="live-dot" />
+                        DEMO
+                      </span>
+                    </div>
+                    <button
+                      className="text-button"
+                      onClick={() => setModal("alerts")}
+                    >
+                      {t("View all")} <Icon name="arrow" size={14} />
+                    </button>
+                  </div>
+                  <div className="updates-list">
+                    {updates.slice(0, 2).map((update) => (
+                      <button
+                        className="update-row"
+                        key={update.title}
+                        onClick={() =>
+                          setModal(
+                            update.color === "amber" ? "warning" : "closure",
+                          )
+                        }
+                      >
+                        <span className={`update-icon ${update.color}`}>
+                          <Icon name={update.icon} size={18} />
+                        </span>
+                        <span className="update-text">
+                          <strong>{t(update.title)}</strong>
+                          <span>{t(update.description)}</span>
+                          <small>
+                            {t(update.source)}
+                            <i />
+                            {update.time}
+                          </small>
+                        </span>
+                        <Icon name="chevron" size={16} />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+                <section className="card essentials-card">
+                  <div className="card-header">
+                    <div className="section-title">
+                      <Icon name="book" size={18} />
+                      <h2>{t("A little more peace of mind")}</h2>
+                    </div>
+                  </div>
+                  <button
+                    className="essential-row"
+                    onClick={() => setPage("Flood preparedness")}
+                  >
+                    <span className="essential-icon mint">
+                      <Icon name="book" size={21} />
+                    </span>
+                    <span>
+                      <strong>{t("Be flood ready")}</strong>
+                      <small>
+                        {t("What to do before, during & after a flood")}
+                      </small>
+                    </span>
+                    <Icon name="arrow" size={17} />
+                  </button>
+                  <button
+                    className="essential-row"
+                    onClick={() => setPage("Offline maps")}
+                  >
+                    <span className="essential-icon blue">
+                      <Icon name="download" size={21} />
+                    </span>
+                    <span>
+                      <strong>{t("Your map. Even offline.")}</strong>
+                      <small>
+                        {t("Download your area for when connection drops")}
+                      </small>
+                    </span>
+                    <Icon name="arrow" size={17} />
+                  </button>
+                </section>
+              </div>
+            </>
+          )}
+          {(page === "Flood map" || page === "Evacuation routes") && (
+            <section className="card expanded-map">
+              <div className="card-header">
+                <div className="section-title">
+                  <Icon name={page === "Flood map" ? "map" : "route"} />
+                  <h2>
+                    {page === "Flood map"
+                      ? t("Tokyo flood activity")
+                      : t("Evacuation route preview")}
+                  </h2>
+                </div>
+                {!kidsMode && <button className="primary-button" onClick={() => setModal("route")}>
+                  {t("Plan evacuation")} <Icon name="arrow" size={16} />
+                </button>}
+              </div>
+              <FloodMap
+                large
+                family={family}
+                language={language}
+                locationLabel={currentLocation}
+                userPosition={mapUserPosition}
+                route={page === "Evacuation routes"}
+                onPlan={kidsMode ? undefined : () => setModal("route")}
+                onStartEvacuation={kidsMode ? undefined : () => {
+                  setRouteStarted(true)
+                  setPage("Evacuation routes")
+                  setModal("route")
+                }}
+              />
+              <div className="info-note">
+                <Icon name="help" />
+                <p>
+                  {t(
+                    "This is an illustrative map, not live flood or routing data. Follow local authorities and never enter a flooded road.",
+                  )}
+                </p>
+              </div>
+            </section>
+          )}
+          {page === "My family" && (
+            <div className="family-page">
+              {familyCard}
+              <section className="card family-info">
+                <div className="large-symbol">
+                  <Icon name="users" size={32} />
+                </div>
+                <h2>{t("Your circle of reassurance.")}</h2>
+                <p>
+                  Keep your loved ones in the loop with a quick safe check-in.
+                  Invite someone to grow your family circle.
+                </p>
+                <button
+                  className="primary-button"
+                  onClick={() => setModal("invite")}
+                >
+                  <Icon name="plus" size={17} />
+                  Invite a family member
+                </button>
+                <div className="info-note">
+                  <Icon name="shield" size={18} />
+                  <p>
+                    Location and family status are simulated in this demo. No
+                    messages are sent and no real locations are shared.
+                  </p>
+                </div>
+              </section>
+            </div>
+          )}
+          {page === "Flood preparedness" && (
+            <section className="card preparation-card">
+              <div className="card-header">
+                <div className="section-title">
+                  <Icon name="book" />
+                  <h2>{t("Your flood-ready checklist")}</h2>
+                </div>
+                <span className="checklist-count">
+                  {checked.length} steps completed
+                </span>
+              </div>
+              <div className="stage-tabs">
+                {Object.keys(preparationItems).map((s) => (
+                  <button
+                    className={stage === s ? "active" : ""}
+                    key={s}
+                    onClick={() => setStage(s)}
+                  >
+                    {t(s)}
+                  </button>
+                ))}
+              </div>
+              <p className="preparation-intro">
+                {stage === "Before a flood"
+                  ? "Prepare the essentials now so you can focus on staying safe later."
+                  : stage === "During a flood"
+                    ? "Your safety comes first. Follow official alerts and act early."
+                    : "Take your time. Returning safely is more important than returning quickly."}
+              </p>
+              <form
+                className="custom-checklist-form"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  addCustomChecklistItem()
+                }}
+              >
+                <div>
+                  <label htmlFor="custom-checklist-item">
+                    Add your own step
+                  </label>
+                  <span>
+                    It will be saved under “{t(stage)}” for this account.
+                  </span>
+                </div>
+                <input
+                  id="custom-checklist-item"
+                  className="text-input"
+                  value={customDraft}
+                  onChange={(event) => setCustomDraft(event.target.value)}
+                  placeholder="e.g. Put pet carrier near the front door"
+                  maxLength={100}
+                  required
+                />
+                <button className="primary-button" type="submit">
+                  <Icon name="plus" size={17} />
+                  Add step
+                </button>
+              </form>
+              <div className="checklist">
+                {visibleChecklistItems.map((item) => {
+                  const isCustom = (customItems[stage] || []).includes(item)
+                  return (
+                    <label
+                      key={item}
+                      className={checked.includes(item) ? "complete" : ""}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked.includes(item)}
+                        onChange={() =>
+                          setChecked(
+                            checked.includes(item)
+                              ? checked.filter((i) => i !== item)
+                              : [...checked, item],
+                          )
+                        }
+                      />
+                      <span>{t(item)}</span>
+                      {isCustom && (
+                        <>
+                          <span className="custom-tag">YOUR STEP</span>
+                          <button
+                            type="button"
+                            className="remove-checklist-item"
+                            aria-label={`Remove ${item}`}
+                            onClick={(event) => {
+                              event.preventDefault()
+                              setCustomItems({
+                                ...customItems,
+                                [stage]: (customItems[stage] || []).filter(
+                                  (existing) => existing !== item,
+                                ),
+                              })
+                              setChecked(
+                                checked.filter((existing) => existing !== item),
+                              )
+                            }}
+                          >
+                            <Icon name="close" size={14} />
+                          </button>
+                        </>
+                      )}
+                    </label>
+                  )
+                })}
+              </div>
+              <div className="info-note">
+                <Icon name="warning" size={20} />
+                <p>
+                  {language === "ja"
+                    ? "緊急時は、火事・救急は119番、警察は110番へ。自治体からの避難情報に従ってください。"
+                    : "In an immediate emergency in Japan, call 119 for fire or ambulance, or 110 for police. Always follow local evacuation instructions."}
+                </p>
+              </div>
+            </section>
+          )}
+          {page === "Offline maps" && (
+            <section className="card offline-card">
+              <div className="card-header">
+                <div className="section-title">
+                  <Icon name="download" />
+                  <h2>{t("Your saved areas")}</h2>
+                </div>
+                <span className="checklist-count">
+                  {downloads.length} areas saved
+                </span>
+              </div>
+              {offlineContent}
+            </section>
+          )}
+          <footer className="page-footer">
+            <span>
+              <Icon name="shield" size={14} />{" "}
+              {t("Prepared together. Safer together.")}
+            </span>
+            <span>
+              {t("Demo experience · Not for emergency navigation")}{" "}
+              <span className="footer-dot">·</span>{" "}
+              <button onClick={() => setModal("help")}>
+                {t("Emergency resources")} <Icon name="external" size={12} />
+              </button>
+            </span>
+          </footer>
+        </main>
+      </div>
+      {toast && (
+        <div className="toast" role="status">
+          <span>
+            <Icon name="check" size={18} />
+          </span>
+          {toast}
+          <button onClick={() => setToast("")} aria-label="Dismiss message">
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+      )}
+      {modal && (
+        <Modal
+          title={
+            modal === "location-permission"
+              ? t("Share your location?")
+              : modal === "route"
+              ? t("Plan your evacuation")
+              : modal === "invite"
+                ? t("Bring your family together")
+                : modal === "warning"
+                  ? language === "ja" ? "洪水警報の例" : "Sample flood warning"
+                  : modal === "alerts"
+                    ? t("Your latest updates")
+                    : modal === "settings"
+                      ? t("Your preferences")
+                      : modal === "help"
+                        ? t("Help & emergency resources")
+                        : modal === "location"
+                          ? t("Your location")
+                          : modal === "weather"
+                            ? t("Weather outlook")
+                            : language === "ja"
+                              ? "船堀橋付近の通行止め"
+                              : "Funabori Bridge road closure"
+          }
+          subtitle={
+            modal === "route"
+              ? t("A little planning makes the next step clearer.")
+              : modal === "invite"
+                ? t("Add a loved one to your demo family circle.")
+                : undefined
+          }
+          onClose={() => {
+            if (modal === "location-permission") {
+              skipLocationPrompt()
+              return
+            }
+            setModal(null)
+            setRouteStarted(false)
+          }}
+        >
+          {modal === "route" && (
+            <>
+              <div className="route-locations">
+                <div>
+                  <span className="route-origin" />
+                  <div>
+                    <small>{t("FROM")}</small>
+                    <strong>{t("Your current location")}</strong>
+                    <p>{currentLocation} (demo location)</p>
+                  </div>
+                </div>
+                <div>
+                  <Icon name="shield" size={23} />
+                  <div>
+                    <small>{t("TO")}</small>
+                    <strong>Komatsugawa Sakura Hall</strong>
+                    <p>2.6 km away · Demo shelter</p>
+                  </div>
+                </div>
+              </div>
+              <div className="route-option">
+                <span className="recommended">{t("ILLUSTRATIVE ROUTE")}</span>
+                <h3>
+                  {language === "ja"
+                    ? "蔵前橋通り経由"
+                    : "Via Kuramaebashi Street"}
+                </h3>
+                <p>
+                  {language === "ja"
+                    ? "車で約8分 · 3.1 km · サンプル浸水区域を回避"
+                    : "8 min by car · 3.1 km · Avoids demo flood zone"}
+                </p>
+                <div>
+                  <Icon name="check" size={16} /> Head east on Richards Blvd
+                </div>
+                <div>
+                  <Icon name="check" size={16} /> Continue to Northgate Blvd
+                </div>
+                <div>
+                  <Icon name="check" size={16} /> Arrive at the community center
+                </div>
+              </div>
+              <div className="route-traffic">
+                <h4>{t("Lower-traffic routes")}</h4>
+                {trafficOptions.map((route) => (
+                  <div key={route.name} className="route-traffic-item">
+                    <div>
+                      <strong>{t(route.name)}</strong>
+                      <small>{route.note}</small>
+                    </div>
+                    <span>{route.time}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="info-note warning-note">
+                <Icon name="warning" size={19} />
+                <p>
+                  This route is a demo, not verified navigation. Check official
+                  road conditions and shelter availability. Never drive through
+                  floodwater.
+                </p>
+              </div>
+              <button
+                className="primary-button full-width"
+                onClick={() => {
+                  setRouteStarted(true)
+                  setPage("Evacuation routes")
+                  setModal(null)
+                }}
+              >
+                {routeStarted ? (
+                  <>
+                    <Icon name="check" size={18} />
+                    {t("Route preview selected")}
+                  </>
+                ) : (
+                  <>
+                    {t("Preview this route")} <Icon name="arrow" size={17} />
+                  </>
+                )}
+              </button>
+            </>
+          )}
+          {modal === "invite" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const identifier = invite.trim().toLowerCase()
+                const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)
+                const username = identifier.replace(/^@/, "")
+                const isUsername = /^[a-z0-9][a-z0-9._-]{2,23}$/.test(username)
+                if (!isEmail && !isUsername) {
+                  setToast("Enter a valid email address or username.")
+                  return
+                }
+                const normalizedIdentifier = isEmail
+                  ? identifier
+                  : `@${username}`
+                if (
+                  family.some(
+                    (member) =>
+                      member.identifier.toLowerCase() === normalizedIdentifier,
+                  )
+                ) {
+                  setToast("That family member is already in your circle.")
+                  return
+                }
+                const displayName = isEmail
+                  ? identifier
+                      .split("@")[0]
+                      .split(/[._-]/)
+                      .map(
+                        (part) => part.charAt(0).toUpperCase() + part.slice(1),
+                      )
+                      .join(" ")
+                  : username
+                      .split(/[._-]/)
+                      .map(
+                        (part) => part.charAt(0).toUpperCase() + part.slice(1),
+                      )
+                      .join(" ")
+                setFamily([
+                  ...family,
+                  {
+                    name: displayName,
+                    identifier: normalizedIdentifier,
+                    initials: displayName
+                      .split(" ")
+                      .map((s) => s[0])
+                      .join("")
+                      .slice(0, 2)
+                      .toUpperCase(),
+                    color: "lavender",
+                    location: "Location not shared",
+                    status: "Awaiting check-in",
+                    time: "Just added",
+                  },
+                ])
+                setInvite("")
+                setModal(null)
+                setToast(
+                  "Family member added to your demo circle. No invitation was sent.",
+                )
+              }}
+            >
+              <label className="form-label" htmlFor="family-identifier">
+                Email or username
+              </label>
+              <input
+                className="text-input"
+                id="family-identifier"
+                value={invite}
+                onChange={(e) => setInvite(e.target.value)}
+                placeholder={
+                  language === "ja"
+                    ? "例：@aoi.sato または aoi@example.jp"
+                    : "e.g. @aoi.sato or aoi@example.jp"
+                }
+                required
+                maxLength={254}
+              />
+              <div className="info-note">
+                <Icon name="users" size={18} />
+                <p>
+                  Use the email address or username they chose when creating
+                  their account. Demo members are added locally; no invitation
+                  is sent.
+                </p>
+              </div>
+              <button className="primary-button full-width" type="submit">
+                <Icon name="plus" size={17} />
+                {t("Add to family circle")}
+              </button>
+            </form>
+          )}
+          {modal === "warning" && (
+            <>
+              <div className="detail-badge amber">
+                <Icon name="warning" size={18} />
+                DEMO · FLOOD WARNING
+              </div>
+              <h3 className="detail-title">Edogawa, Tokyo · Arakawa River</h3>
+              <p className="detail-copy">
+                This sample warning shows how an alert would appear. Rising
+                water levels may affect low-lying areas near the Arakawa River,
+                including Koiwa and Komatsugawa.
+              </p>
+              <div className="warning-details">
+                <div>
+                  <span>Distance from demo location</span>
+                  <strong>1.3 km west</strong>
+                </div>
+                <div>
+                  <span>Sample source</span>
+                  <strong>Japan Meteorological Agency</strong>
+                </div>
+                <div>
+                  <span>Recommended action</span>
+                  <strong>
+                    Stay alert and prepare to move to higher ground
+                  </strong>
+                </div>
+              </div>
+              <div className="info-note warning-note">
+                <Icon name="warning" size={20} />
+                <p>
+                  This is not an active official warning. Check the Japan
+                  Meteorological Agency and your local government for current
+                  information.
+                </p>
+              </div>
+              <button
+                className="primary-button full-width"
+                onClick={() => setModal("route")}
+              >
+                {t("Explore evacuation options")}
+                <Icon name="arrow" size={16} />
+              </button>
+            </>
+          )}
+          {modal === "alerts" && (
+            <>
+              <div className="info-note">
+                <Icon name="help" size={18} />
+                <p>
+                  All updates below are illustrative. A live alert feed has not
+                  been connected.
+                </p>
+              </div>
+              {updates.map((update) => (
+                <button
+                  className="update-row modal-update"
+                  key={update.title}
+                  onClick={() =>
+                    setModal(
+                      update.color === "amber"
+                        ? "warning"
+                        : update.color === "blue"
+                          ? "closure"
+                          : "weather",
+                    )
+                  }
+                >
+                  <span className={`update-icon ${update.color}`}>
+                    <Icon name={update.icon} size={19} />
+                  </span>
+                  <span className="update-text">
+                    <strong>{t(update.title)}</strong>
+                    <span>{t(update.description)}</span>
+                    <small>
+                      {t(update.source)} · {update.time}
+                    </small>
+                  </span>
+                  <Icon name="chevron" size={16} />
+                </button>
+              ))}
+            </>
+          )}
+          {modal === "weather" && (
+            <>
+              <div className="detail-badge mint">
+                <Icon name="cloud" size={18} />
+                DEMO · WEATHER OUTLOOK
+              </div>
+              <h3 className="detail-title">Rainfall expected to ease</h3>
+              <p className="detail-copy">
+                This sample forecast shows light showers easing after 3 PM.
+                Flooding can continue even after the rain stops. Continue to
+                monitor official conditions and avoid flooded areas.
+              </p>
+              <div className="info-note">
+                <Icon name="help" size={18} />
+                <p>
+                  This is not a current forecast. Visit the Japan Meteorological
+                  Agency for verified weather information.
+                </p>
+              </div>
+              <a
+                className="resource-link"
+                href="https://www.jma.go.jp/jma/indexe.html"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span>
+                  <strong>
+                    {language === "ja"
+                      ? "公式の気象情報を確認"
+                      : "Check the official forecast"}
+                  </strong>
+                  <small>Japan Meteorological Agency</small>
+                </span>
+                <Icon name="external" size={18} />
+              </a>
+            </>
+          )}
+          {modal === "closure" && (
+            <>
+              <div className="detail-badge blue">
+                <Icon name="route" size={18} />
+                DEMO · ROAD CLOSURE
+              </div>
+              <h3 className="detail-title">
+                {language === "ja" ? "船堀橋付近" : "Funabori Bridge"}
+              </h3>
+              <p className="detail-copy">
+                Sample closure on the riverside approach near Funabori Bridge
+                due to high water. Consider alternate routes and check official
+                road information before traveling.
+              </p>
+              <div className="info-note">
+                <Icon name="help" size={18} />
+                <p>
+                  This is illustrative road data, not a verified current
+                  closure.
+                </p>
+              </div>
+              <button
+                className="primary-button full-width"
+                onClick={() => setModal("route")}
+              >
+                View route options
+                <Icon name="arrow" size={16} />
+              </button>
+            </>
+          )}
+          {modal === "settings" && (
+            <>
+              <div className="settings-profile">
+                <div className="avatar olive">{initials}</div>
+                <div>
+                  <strong>{account.name}</strong>
+                  <p>
+                    @{account.username} · {account.email}
+                  </p>
+                </div>
+              </div>
+              <div className="setting-row">
+                <div>
+                  <strong>Automatic danger notifications</strong>
+                  <p>
+                    {notificationPermission === "granted"
+                      ? "MizuAlert will send a browser notification when a simulated danger warning becomes active."
+                      : notificationPermission === "denied"
+                        ? "Blocked by your browser. Update notification permission in browser settings."
+                        : notificationPermission === "unsupported"
+                          ? "Browser notifications are not supported on this device."
+                          : "Enable browser permission to receive automatic simulated danger alerts."}
+                  </p>
+                </div>
+                <button
+                  className={`toggle ${notifications ? "on" : ""}`}
+                  role="switch"
+                  aria-checked={notifications}
+                  aria-label="Flood warning notifications"
+                  onClick={toggleDangerNotifications}
+                >
+                  <span />
+                </button>
+              </div>
+              <div className="setting-row language-setting">
+                <div>
+                  <strong>
+                    {language === "ja" ? "表示言語" : "Display language"}
+                  </strong>
+                  <p>
+                    {language === "ja"
+                      ? "英語または日本語を選択できます。"
+                      : "Choose English or Japanese."}
+                  </p>
+                </div>
+                <div
+                  className="language-switch"
+                  aria-label="Language selection"
+                >
+                  <button
+                    className={language === "en" ? "active" : ""}
+                    aria-pressed={language === "en"}
+                    onClick={() => onLanguageChange("en")}
+                  >
+                    EN
+                  </button>
+                  <button
+                    className={language === "ja" ? "active" : ""}
+                    aria-pressed={language === "ja"}
+                    onClick={() => onLanguageChange("ja")}
+                  >
+                    日本語
+                  </button>
+                </div>
+              </div>
+              <div className="settings-mode-setting">
+                <div className="settings-mode-heading">
+                  <strong>
+                    {language === "ja" ? "表示モード" : "Display mode"}
+                  </strong>
+                  <p>
+                    {language === "ja"
+                      ? "使いやすい表示モードを選んでください。"
+                      : "Choose the view that feels easiest to use."}
+                  </p>
+                </div>
+                <div className="auth-mode-grid" role="radiogroup" aria-label={language === "ja" ? "表示モード" : "Display mode"}>
+                  {([
+                    {
+                      value: "standard",
+                      label: language === "ja" ? "標準" : "Standard",
+                      hint: language === "ja" ? "すべての機能を表示" : "All features",
+                    },
+                    {
+                      value: "senior",
+                      label: language === "ja" ? "シニア" : "Senior",
+                      hint: language === "ja" ? "見やすく、簡単な操作" : "Larger, simpler view",
+                    },
+                    {
+                      value: "kids",
+                      label: language === "ja" ? "キッズ" : "Kids",
+                      hint: language === "ja" ? "短く、やさしい案内" : "Short, gentle guidance",
+                    },
+                  ] as const).map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={account.profile === option.value}
+                      className={`auth-mode-option ${account.profile === option.value ? "selected" : ""}`}
+                      onClick={() => {
+                        onProfileChange(option.value)
+                        setToast(
+                          language === "ja"
+                            ? `${option.label}モードに切り替えました。`
+                            : `Switched to ${option.label} mode.`,
+                        )
+                      }}
+                    >
+                      <strong>{option.label}</strong>
+                      <span>{option.hint}</span>
                     </button>
                   ))}
                 </div>
-                <fieldset disabled={sync === "loading"}>
-                  {visibleChecklistItems.map((item) => (
-                    <div key={item}>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={checked.includes(item)}
-                          onChange={() =>
-                            setChecked(
-                              checked.includes(item)
-                                ? checked.filter((i) => i !== item)
-                                : [...checked, item],
-                            )
-                          }
-                        />
-                        {t(item)}
-                      </label>
-                      {customItems[stage]?.includes(item) && (
-                        <button
-                          aria-label={(ja ? "削除 " : "Remove ") + item}
-                          onClick={() => {
-                            setCustomItems({
-                              ...customItems,
-                              [stage]: customItems[stage].filter(
-                                (i) => i !== item,
-                              ),
-                            })
-                            setChecked(checked.filter((i) => i !== item))
-                          }}
-                        >
-                          <Icon name="close" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      addCustomChecklistItem()
+              </div>
+              <div className="setting-row">
+                <div>
+                  <strong>{t("Current location")}</strong>
+                  <p>
+                    {currentLocation} ·{" "}
+                    {currentLocation === registeredLocationLabel
+                      ? "Registered device location"
+                      : "Demo location"}
+                  </p>
+                </div>
+                <Icon name="pin" size={18} />
+              </div>
+              <button
+                className="primary-button full-width"
+                onClick={() => {
+                  setModal(null)
+                  setToast(
+                    "Your preferences have been updated for this session.",
+                  )
+                }}
+              >
+                {t("Save preferences")}
+                <Icon name="check" size={17} />
+              </button>
+              <button
+                className="outline-button full-width auth-signout"
+                onClick={onSignOut}
+              >
+                {t("Sign out")}
+                <Icon name="arrow" size={17} />
+              </button>
+            </>
+          )}
+          {modal === "help" && (
+            <>
+              <div className="emergency-call">
+                <Icon name="phone" size={25} />
+                <div>
+                  <strong>{t("In immediate danger?")}</strong>
+                  <p>{t("Call 119 for fire or ambulance assistance.")}</p>
+                </div>
+                <a href="tel:119">
+                  {t("Call 119")}
+                  <Icon name="external" size={15} />
+                </a>
+              </div>
+              <a
+                className="resource-link"
+                href="https://www.jma.go.jp/jma/indexe.html"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span>
+                  <strong>Japan Meteorological Agency</strong>
+                  <small>
+                    {language === "ja"
+                      ? "公式の警報・気象情報"
+                      : "Official warnings and weather forecasts"}
+                  </small>
+                </span>
+                <Icon name="external" size={18} />
+              </a>
+              <a
+                className="resource-link"
+                href="https://www.bousai.go.jp/index-e.html"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span>
+                  <strong>Cabinet Office · Disaster Management</strong>
+                  <small>
+                    {language === "ja"
+                      ? "防災・災害対応情報"
+                      : "Preparedness and disaster response guidance"}
+                  </small>
+                </span>
+                <Icon name="external" size={18} />
+              </a>
+              <a
+                className="resource-link"
+                href="https://www.bousai.metro.tokyo.lg.jp/foreign/english/index.html"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span>
+                  <strong>Tokyo Metropolitan Government</strong>
+                  <small>
+                    {language === "ja"
+                      ? "東京都の防災情報"
+                      : "Local information and emergency resources"}
+                  </small>
+                </span>
+                <Icon name="external" size={18} />
+              </a>
+              <div className="info-note">
+                <Icon name="shield" size={18} />
+                <p>
+                  Flooding can be especially dangerous for people with mobility,
+                  sensory, or cognitive disabilities. The distress function helps
+                  nearby users spot urgent support needs and coordinate quick
+                  assistance when a safe route is required.
+                </p>
+              </div>
+            </>
+          )}
+          {modal === "location-permission" && (
+            <>
+              <div className="location-detail">
+                <Icon name="pin" size={32} />
+                <h3>{language === "ja" ? "周辺の地図を表示" : "Center the map on your location"}</h3>
+                <p>
+                  {language === "ja" ? "現在地をアカウントに保存します。浸水警報、避難所、避難経路はデモ用です。" : "Your location will be saved to your account. Flood warnings, shelters and evacuation routes are simulated."}
+                </p>
+              </div>
+              {locationError && (
+                <div className="info-note warning-note" role="alert">
+                  <Icon name="warning" size={16} />
+                  <p>{t(locationError)}</p>
+                </div>
+              )}
+              <button
+                className="primary-button full-width"
+                onClick={requestDeviceLocation}
+                disabled={locating}
+              >
+                {locating
+                  ? t("Finding your location…")
+                  : t("Allow location access")}
+                <Icon name="pin" size={17} />
+              </button>
+              <button
+                className="outline-button full-width"
+                onClick={skipLocationPrompt}
+                disabled={locating}
+              >
+                {t("Not now")}
+              </button>
+            </>
+          )}
+          {modal === "location" && (
+            <>
+              <div className="location-detail">
+                <Icon name="pin" size={32} />
+                <h3>{currentLocation}</h3>
+                <p>
+                  {registeredLocationLabel
+                    ? "Use your registered device location or choose a simulated location in Japan."
+                    : "Choose a simulated location in Japan, or share your device location."}
+                </p>
+              </div>
+              {locationError && (
+                <div className="info-note warning-note" role="alert">
+                  <Icon name="warning" size={16} />
+                  <p>{t(locationError)}</p>
+                </div>
+              )}
+              <div className="demo-location-options">
+                {registeredLocationLabel && account.location && (
+                  <button
+                    className={
+                      currentLocation === registeredLocationLabel
+                        ? "selected"
+                        : ""
+                    }
+                    onClick={() => {
+                      setCurrentLocation(registeredLocationLabel)
+                      setToast("Using your registered device location.")
                     }}
                   >
-                    <input
-                      aria-label={ja ? "項目" : "Item"}
-                      placeholder={ja ? "項目を追加" : "New item"}
-                      value={customDraft}
-                      maxLength={100}
-                      onChange={(e) => setCustomDraft(e.target.value)}
-                    />
-                    <button className="ops-primary">
-                      {ja ? "追加" : "Add"}
-                    </button>
-                  </form>
-                </fieldset>
-                <small role="status">
-                  {toast ||
-                    (sync === "local"
-                      ? ja
-                        ? "この端末のみ・同期なし"
-                        : "This device only · Sync off"
-                      : sync === "loading"
-                        ? "…"
-                        : "")}
-                </small>
-              </section>
-            )}
-          </div>
-          <aside className="ops-column">
-            <section className="ops-panel ops-sources">
-              <h2>
-                <Icon name="external" />
-                {ja ? "公的な防災情報" : "Official sources"}
-              </h2>
-              {sources.map(([icon, agency, label, url]) => (
-                <a key={url} href={url} target="_blank" rel="noreferrer">
-                  <Icon name={icon} />
+                    <Icon name="pin" size={17} />
+                    <span>
+                      <strong>{registeredLocationLabel}</strong>
+                      <small>
+                        Registered device location · ±{account.location.accuracy} m
+                      </small>
+                    </span>
+                    {currentLocation === registeredLocationLabel && (
+                      <Icon name="check" size={17} />
+                    )}
+                  </button>
+                )}
+                <button onClick={requestDeviceLocation} disabled={locating}>
+                  <Icon name="locate" size={17} />
                   <span>
-                    <small>{agency}</small>
-                    {label}
+                    <strong>
+                      {locating
+                        ? t("Finding your location…")
+                        : registeredLocationLabel
+                          ? t("Update my device location")
+                          : t("Share my device location")}
+                    </strong>
+                    <small>Uses your browser's location permission</small>
                   </span>
-                  ↗
-                </a>
-              ))}
-            </section>
-            {(!kids || view !== "overview") && family}
-          </aside>
-        </div>
-        <footer>
-          <a href="/philosophy">{ja ? "私たちの理念" : "Philosophy"}</a>
-          <a href="mailto:mizualertjapan@gmail.com">mizualertjapan@gmail.com</a>
-        </footer>
-      </main>
+                </button>
+                {japanDemoLocations.map((location) => (
+                  <button
+                    key={location}
+                    className={currentLocation === location ? "selected" : ""}
+                    onClick={() => {
+                      setCurrentLocation(location)
+                      setToast(`Demo location changed to ${location}.`)
+                    }}
+                  >
+                    <Icon name="pin" size={17} />
+                    <span>
+                      <strong>{location}</strong>
+                      <small>Simulated Japan location</small>
+                    </span>
+                    {currentLocation === location && (
+                      <Icon name="check" size={17} />
+                    )}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="primary-button full-width"
+                onClick={() => {
+                  setPage("Flood map")
+                  setModal(null)
+                }}
+              >
+                {t("View this area")}
+                <Icon name="map" size={17} />
+              </button>
+            </>
+          )}
+        </Modal>
+      )}
     </div>
   )
 }

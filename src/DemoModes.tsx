@@ -16,28 +16,31 @@ export default function DemoModes({
       "standard",
       ja ? "標準" : "Standard",
       ja
-        ? "地図、家族への連絡、防災リストをまとめて確認。"
-        : "Maps, family messages and preparation checklists.",
+        ? "地図、家族の安否、防災リストをまとめて確認。"
+        : "Maps, family check-ins and preparation checklists.",
     ],
     [
       "senior",
       ja ? "シニア" : "Senior",
       ja
-        ? "大きな文字とボタンで、地図やリストを確認。"
-        : "Larger text and controls for maps and family messages.",
+        ? "大きな文字とボタンで、地図や家族の安否を確認。"
+        : "Larger text and controls for maps and family check-ins.",
     ],
     [
       "kids",
       ja ? "キッズ" : "Kids",
       ja
-        ? "かぞくへの メッセージを いちばんうえに。"
-        : "Family messages first, with simple labels.",
+        ? "やさしいことばで、かぞくに「ぶじだよ」とつたえるれんしゅう。"
+        : "Simple steps to practice telling family you’re safe.",
     ],
   ] as const
   const selected = value === "accessibility" ? "senior" : value
   return (
     <div className="demo-modes">
-      <div role="group" aria-label={ja ? "表示モード" : "Display mode"}>
+      <div
+        role="group"
+        aria-label={ja ? "デモの表示モード" : "Demo display mode"}
+      >
         {options.map(([mode, label]) => (
           <button
             key={mode}
