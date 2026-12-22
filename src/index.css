@@ -141,27 +141,57 @@ main{padding:32px 34px 0}.page-heading{margin-bottom:26px}.page-heading h1{color
   .breadcrumb{font-size:0;gap:0}.breadcrumb>svg{display:none}.breadcrumb>span{font-size:12px}
 }
 
-.app-shell{--green:#075adb;--text:#09244a;--muted:#526989;--border:#dce6f3;background:#f3f7fe;color:var(--text)}
+.app-shell{--green:#085889;--text:#09244a;--muted:#526989;--border:#dce6f3;background:#f3f7fe;color:var(--text)}
 .sidebar,.topbar,.card,.modal{background:white;border-color:var(--border)}
 .sidebar .brand .watermark{display:flex;font:800 23px Manrope,sans-serif;color:#09244a;letter-spacing:-1px}
 .sidebar .watermark svg{width:31px}
 .sidebar{overflow-y:auto}
-.nav-item.selected,.prepared-card,.stat-icon,.large-symbol,.icon-button,.top-avatar{color:#075adb;background:#e8f2ff;box-shadow:none}
+.nav-item.selected,.prepared-card,.stat-icon,.large-symbol,.icon-button,.top-avatar{color:#085889;background:#e8f2ff;box-shadow:none}
 .nav-item:hover,.family-summary,.info-note:not(.warning-note){background:#f1f6ff}
-.app-shell .primary-button,.safe-button:not(.checked-in),.toggle.on{background:#0964ed;border-color:#0964ed;color:white;border-radius:24px}
-.app-shell .outline-button,.text-button,.welcome-heading,.prepared-card button,.location-detail{color:#075adb}
-.page-heading{background:linear-gradient(95deg,#f5faff 10%,#f5faffed 43%,#f5faff12 90%),url('/river.jpg') center 65%/cover;border-radius:20px;padding:26px;align-items:center}
+.app-shell .primary-button,.safe-button:not(.checked-in),.toggle.on{background:#075c9c;border-color:#075c9c;color:white;border-radius:7px}
+.app-shell .outline-button,.text-button,.welcome-heading,.prepared-card button,.location-detail{color:#085889}
+.page-heading{background:transparent;padding:0;align-items:center}
 .page-heading h1,.stat-value,.section-title h2,.prepared-card h3,.modal-heading h2,.location-detail h3{color:#09244a}
 .page-heading p,.prepared-card p,.location-detail p,.stat-card p{color:#425c7a}
 .page-heading .live-status{background:#ffffffed;padding:12px;border-radius:15px;color:#154778;font-size:12px;justify-content:center}
 .page-heading .last-update{text-align:center;color:#536986;font-size:11px}
 .modal .location-detail p,.modal .full-width{font-size:14px}
-.modal .full-width{min-height:44px;border-radius:24px}
-.card,.stat-card{border-radius:16px;box-shadow:0 4px 14px #123c7707}
+.modal .full-width{min-height:44px;border-radius:7px}
+.card,.stat-card{border-radius:9px;box-shadow:none}
 @media(max-width:760px){
 .sidebar .brand .watermark span{display:none}
 .sidebar .nav-item{font-size:0}
-.page-heading{padding:17px;flex-direction:column;align-items:start;gap:12px;background-image:linear-gradient(100deg,#f5fafffa,#f5faffbb),url('/river.jpg')}
+.page-heading{padding:17px;flex-direction:column;align-items:start;gap:12px}
 .page-heading .live-status{display:flex;flex-wrap:wrap;width:auto;padding:6px 10px}
 .page-heading .last-update{width:auto}
 }
+
+/* Map controls stay above the tiles and clear of the attribution. */
+.flood-map .map-location,.flood-map .map-controls,.flood-map .map-legend{z-index:2;color:#193952;border-radius:5px}
+.flood-map .map-location{font-size:12px;max-width:calc(100% - 84px);flex-wrap:wrap}
+.flood-map .map-demo{font-size:11px;color:#824807}
+.flood-map .map-controls button{height:36px;width:36px;color:#153852}
+.flood-map .map-layer-controls{top:65px;left:14px;right:auto;align-items:start;gap:5px}
+.flood-map .map-layer-controls button{font-size:12px;min-height:32px;border-radius:5px;color:#173751}
+.flood-map .map-layer-controls button.active,.radar-time.active{background:#134977;color:white;border-color:#134977}
+.flood-map .layer-button{display:none}
+.flood-map .map-legend{bottom:22px;flex-wrap:wrap;max-width:calc(100% - 28px);gap:9px;padding:7px 10px}
+.flood-map .map-legend>span{font-size:10px;color:#273f53}
+.radar-timeline,.radar-unavailable{position:absolute;z-index:2;bottom:66px;left:14px;display:flex;max-width:calc(100% - 28px);overflow:auto;background:white;color:#173751;border-radius:5px;padding:4px;font-size:12px}
+.radar-time{padding:6px 9px;font-variant-numeric:tabular-nums;border-radius:3px}
+.radar-unavailable{padding:7px 10px}
+.app-shell .warning-banner{background:#fff8e9;border-color:#e6c685;color:#754309}
+.app-shell .warning-banner h3,.app-shell .warning-banner p,.app-shell .warning-banner button{color:#69410f}
+.app-shell .warning-banner p,.app-shell .stat-card p,.app-shell .member-info p,.app-shell .update-text>span{font-size:13px;white-space:normal}
+.app-shell .warning-label,.app-shell .live-pill{font-size:11px;color:#68430d;background:#fce9c3}
+.app-shell .live-dot{display:none}
+.app-shell .live-status{border:1px solid #cbd9e4;border-radius:6px}
+@media(max-width:600px){
+.flood-map .map-legend{bottom:21px}
+.radar-timeline,.radar-unavailable{bottom:82px}
+.flood-map .map-layer-controls{top:77px}
+.app-shell .stat-card p{font-size:11px}
+}
+.flood-map .map-start-evacuation{right:14px;top:138px;font-size:12px;padding:9px 12px}
+.flood-map .location-popup{z-index:5;left:50%;transform:translateX(-50%);min-width:min(210px,90%)}
+.app-shell .flood-map{min-height:390px}

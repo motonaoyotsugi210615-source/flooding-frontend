@@ -1,53 +1,54 @@
-.welcome{background:white;color:#09244a;text-align:center}
-.river{height:clamp(670px,54vw,910px);background:linear-gradient(#e2f5ffad,transparent 56%),url('/river.jpg') center bottom/100% 100% no-repeat}
-.river header,.water-actions,.watermark,.river nav,.river-links,.river-links a,#features,#features>div{display:flex;align-items:center}
-.river header{margin:auto;width:90%;max-width:1360px;justify-content:space-between;height:94px;font-size:15px;font-weight:600}
-.watermark{gap:8px;font:800 27px Manrope,sans-serif;letter-spacing:-1.35px}
-.river nav{gap:38px}
-.water-actions{gap:26px}
-.river nav>*:hover,.water-actions button:first-child:hover{color:#0753c2}
-.login-link,.river-links>*,#flood-map>button{background:#0964ed;color:white;padding:12px 26px;border-radius:40px;font-weight:650}
-.login-link{background:#0a2347}
-.river-copy{padding:clamp(36px,4vw,84px) 16px 0}
-.river h1{font-size:clamp(52px,5vw,88px);line-height:1.08;letter-spacing:-.055em;font-weight:800}
-.river h1 span{color:#055be2}
-.river-copy p{font-size:clamp(17px,1.4vw,22px);margin:22px auto 29px;color:#203e62;font-weight:500}
-.river-links{justify-content:center;gap:14px}
-.river-links>*,#flood-map>button{gap:10px;padding:16px 29px;box-shadow:0 5px 18px #18458a22}
-.river-links a{color:#0a2850;background:white}
-.river-links>*:hover,#flood-map>button:hover,.login-link:hover{box-shadow:0 7px 22px #15407e44;filter:brightness(.95)}
-#features{justify-content:center;max-width:1160px;margin:auto;padding:48px 0;text-align:left}
-#features>div{gap:17px;justify-content:center;flex:1}
-#features>div+div{border-left:1px solid #dbe6f0}
-#features span{background:#eaf4ff;color:#0964ed;padding:16px;border-radius:50%}
-#features svg{width:27px;height:27px}
-#features strong{font-size:18px;letter-spacing:-.45px}
-#features p,#flood-map>p{color:#566c86;margin-top:4px;font-size:15px}
-#flood-map{background:#f2f8ff;padding:58px 5%}
-#flood-map h2{font:800 42px Manrope,sans-serif;letter-spacing:-2px}
-.welcome-map{isolation:isolate;text-align:left;max-width:1140px;margin:30px auto;overflow:hidden;border-radius:24px;box-shadow:0 10px 36px #16345d18}
+.welcome{background:#fff;color:#102e49;min-height:100dvh}
+.public-home header,.planning-inner,.agency,#features{width:min(1240px,90%);margin:auto}
+.public-home header,.watermark,.public-home nav,.water-actions,.planning-actions,.region,.map-caption,.agency,.agency>div,#features>div{display:flex;align-items:center}
+.public-home header,.agency{justify-content:space-between}
+.public-home header{min-height:80px;font-size:15px;font-weight:600}
+.watermark{gap:8px;font:800 25px Manrope,sans-serif;letter-spacing:-1px}
+.watermark svg{width:32px}
+.public-home nav{gap:34px}
+.public-home nav>*:hover,.agency a:hover{text-decoration:underline;text-underline-offset:5px}
+.water-actions{gap:24px}
+.login-link,.planning-actions button{padding:12px 24px;border-radius:6px;font-weight:650}
+.login-link{background:#103d62;color:white}
+.planning{background:#0b2944;color:white}
+.planning-inner{display:grid;grid-template-columns: .84fr 1.16fr;gap:5%;align-items:center;padding:clamp(44px,5vw,78px) 0}
+.region{gap:10px;font-size:16px;color:#b8d9ee;font-weight:600}
+.planning h1{font:750 clamp(38px,3.75vw,58px)/1.12 Manrope,sans-serif;letter-spacing:-.04em;margin:20px 0}
+.planning-copy p{color:#d4e3ef;font-size:18px;line-height:1.6;max-width:44ch}
+.planning-actions{margin-top:32px;gap:14px;flex-wrap:wrap}
+.planning-actions button{background:#fff;color:#102e49;min-height:50px}
+.planning-actions button+button{background:transparent;color:white;border:1px solid #91abc1}
+.planning-actions button:hover{background:#d6ecff;color:#102e49}
+#flood-map{isolation:isolate;min-width:0;background:white;overflow:hidden;border-radius:10px;color:#16334e}
+#flood-map .flood-map{height:clamp(370px,31vw,470px)}
+.map-caption{padding:15px 19px;gap:12px;font-size:14px;line-height:1.5;border-top:1px solid #d7e2eb}
+.map-caption strong{margin-right:6px}
+.agency{padding:24px 0;border-bottom:1px solid #d3dfe9;gap:12px;flex-wrap:wrap}
+.agency>div{gap:12px}
+.agency a{font-weight:650;color:#005da1}
+#features{display:grid;grid-template-columns:repeat(3,1fr);padding:40px 0;gap:24px}
+#features>div{gap:18px}
+#features svg{width:28px;height:28px;color:#175580}
+#features strong{font-size:18px}
+#features p{font-size:15px;color:#4e6476;margin-top:4px}
 .storage-warning{position:fixed;bottom:20px;left:5%;right:5%;background:white;padding:16px;z-index:10}
-@media(max-width:900px){
-.river nav{display:none}
-.river{background-size:auto,cover}
-#features>div{flex-direction:column;text-align:center;gap:8px}
-#features p{font-size:13px}
+@media(max-width:1000px){
+.public-home nav{display:none}
+.planning-inner{grid-template-columns:1fr;gap:32px}
+.planning-copy p{max-width:64ch}
+.planning h1{font-size:42px}
+#features{grid-template-columns:1fr}
 }
-@media(max-width:660px){
-.river{height:630px;background-size:auto,auto 78%;background-color:#72baff;background-image:linear-gradient(#d2edff 0%,#95ccff 22%,transparent 55%),url('/river.jpg')}
-.river header{height:74px;font-size:13px}
+@media(max-width:580px){
+.public-home header{min-height:66px;font-size:14px}
 .watermark{font-size:21px;gap:4px}
-.watermark svg{width:29px}
+.watermark svg{width:26px}
 .water-actions{gap:12px}
-.login-link{padding:9px 14px}
-.river h1{font-size:8.65vw}
-.river-copy{padding-top:58px}
-.river-copy p{font-size:16px;max-width:350px;margin:20px auto 24px}
-.river-links{gap:9px}
-.river-links>*{font-size:14px;padding:14px 16px;gap:6px}
-#features{flex-direction:column;gap:23px;padding:32px 0}
-#features>div{width:265px;flex-direction:row;text-align:left;justify-content:start;gap:16px}
-#features>div+div{border:none}
-#features span{padding:13px}
-#features strong{font-size:16px}
+.login-link{padding:10px 13px}
+.planning-inner{padding:32px 0;gap:26px}
+.planning h1{font-size:clamp(30px,8.6vw,38px);margin:13px 0}
+.planning-copy p,.region{font-size:16px}
+.planning-actions{margin-top:22px;gap:9px}
+.planning-actions button{font-size:14px;padding:10px 13px;min-height:46px}
+.map-caption{font-size:13px;align-items:flex-start;padding:14px}
 }

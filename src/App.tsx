@@ -188,7 +188,7 @@ function Icon({
 
 const navItems: { label: string; icon: IconName }[] = [
   { label: "Overview", icon: "grid" },
-  { label: "Live flood map", icon: "map" },
+  { label: "Flood map", icon: "map" },
   { label: "Evacuation routes", icon: "route" },
   { label: "My family", icon: "users" },
   { label: "Flood preparedness", icon: "book" },
@@ -406,12 +406,14 @@ function FloodMap({
       divIcon({
         className: "map-you-icon",
         html: `<span class="map-you-label">${
-          language === "ja" ? "現在地" : "You are here"
+          userPosition.isDevice
+            ? language === "ja" ? "現在地" : "Your location"
+            : language === "ja" ? "デモ地点" : "Demo location"
         }</span><span class="map-you-dot"></span>`,
         iconSize: [96, 54],
         iconAnchor: [48, 41],
       }),
-    [language],
+    [language, userPosition.isDevice],
   )
   const shelterIcon = useMemo(
     () =>
@@ -493,7 +495,7 @@ function FloodMap({
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
         />
-        {radarVisible && radarHost && radarFrames[radarFrame] && (
+        {radarVisible && !radarError && radarHost && radarFrames[radarFrame] && (
           <TileLayer
             key={radarFrames[radarFrame].time}
             // RainViewer stops at z7. Leaflet scales those tiles over the street map.
@@ -608,7 +610,8 @@ function FloodMap({
             />
           ))}
       </MapContainer>
-      {radarFrames.length > 0 && radarVisible && (
+      {radarError && radarVisible && <span className="radar-unavailable" role="status">{language === "ja" ? "雨雲レーダー取得不可" : "Radar unavailable"}</span>}
+      {!radarError && radarFrames.length > 0 && radarVisible && (
         <div className="radar-timeline" aria-label="RainViewer radar timeline">
           {radarFrames.map((frame, index) => {
             const label = new Date(frame.time * 1000).toLocaleTimeString(
@@ -621,6 +624,7 @@ function FloodMap({
                 type="button"
                 className={`radar-time ${index === radarFrame ? "active" : ""}`}
                 onClick={() => setRadarFrame(index)}
+                aria-pressed={index === radarFrame}
                 aria-label={`Radar frame ${label}`}
               >
                 {label}
@@ -630,7 +634,7 @@ function FloodMap({
         </div>
       )}
       <div className="map-location">
-        <span className="live-dot" /> {locationLabel}{" "}
+        {locationLabel}{" "}
         <span className="map-demo">{t("Demo flood data")}</span>
       </div>
       <div className="map-controls">
@@ -654,6 +658,7 @@ function FloodMap({
       <div className="map-layer-controls" aria-label={t("Map layers")}>
         <button
           type="button"
+          aria-pressed={trafficView}
           className={trafficView ? "active" : ""}
           onClick={() => setTrafficView(!trafficView)}
         >
@@ -661,6 +666,7 @@ function FloodMap({
         </button>
         <button
           type="button"
+          aria-pressed={layers}
           className={layers ? "active" : ""}
           onClick={() => setLayers(!layers)}
         >
@@ -672,17 +678,9 @@ function FloodMap({
           onClick={() => setRadarVisible((visible) => !visible)}
           aria-pressed={radarVisible}
         >
-          Rain
+          {language === "ja" ? "雨雲" : "Rain"}
         </button>
       </div>
-      <button
-        className={`layer-button ${layers ? "active" : ""}`}
-        onClick={() => setLayers(!layers)}
-        aria-label="Toggle flood layer"
-        aria-pressed={layers}
-      >
-        <Icon name="layers" size={18} />
-      </button>
       {selectedMember && (
         <div className="location-popup family-location-popup" role="status">
           <div className="family-popup-heading">
@@ -744,7 +742,7 @@ function FloodMap({
       )}
       {onStartEvacuation && (
         <button className="primary-button map-start-evacuation" onClick={onStartEvacuation}>
-          {t("Start evacuation")}
+          {language === "ja" ? "避難訓練" : "Practice route"}
           <Icon name="arrow" size={15} />
         </button>
       )}
@@ -756,11 +754,11 @@ function FloodMap({
           <i className="legend-shelter" /> {t("Evacuation shelter")}
         </span>
         <span>
-          <i className="legend-you" /> {t("Your location")}
+          <i className="legend-you" /> {userPosition.isDevice ? t("Your location") : language === "ja" ? "デモ地点" : "Demo location"}
         </span>
-        <span>
+        {family.length > 0 && <span>
           <i className="legend-family" /> {t("Family")}
-        </span>
+        </span>}
       </div>
     </div>
   )
@@ -1200,8 +1198,8 @@ function Dashboard({
     const alertKey = `mizualert.danger-alert.${account.id}`
     if (sessionStorage.getItem(alertKey)) return
     try {
-      const notification = new Notification("MizuAlert: Flood warning nearby", {
-        body: `Water levels near the Arakawa River may affect ${currentLocation}. Open MizuAlert to review your evacuation route.`,
+      const notification = new Notification("MizuAlert demo · Simulated flood warning", {
+        body: `Practice alert for ${currentLocation}. This is a simulation.`,
         tag: "mizualert-active-flood-warning",
       })
       notification.onclick = () => window.focus()
@@ -1548,7 +1546,7 @@ function Dashboard({
             >
               <Icon name={item.icon} size={20} />
               {t(item.label)}
-              {item.label === "Live flood map" && <span className="nav-live" />}
+
             </button>
           ))}
         </nav>
@@ -1655,8 +1653,8 @@ function Dashboard({
                     ? account.profile === "kids"
                       ? "Quick safety check"
                       : "Easy safety view"
-                    : t("Your safety, at a glance.")
-                  : page === "Live flood map"
+                    : language === "ja" ? "防災ダッシュボード" : "Preparedness dashboard"
+                  : page === "Flood map"
                     ? t("A clearer view of what’s nearby.")
                     : page === "Evacuation routes"
                       ? t("Find your way to safer ground.")
@@ -1673,8 +1671,8 @@ function Dashboard({
                       ? "Check the map and tell a grown-up if you need help."
                       : "See the key safety status and keep the next steps simple."
                     : language === "ja"
-                      ? "周辺の最新状況と家族の安全を確認できます。"
-                      : "Here’s what’s happening around you and your family."
+                      ? "警報、避難所、家族の安否は訓練用です。"
+                      : "Alerts, shelter locations and family updates are simulated."
                   : page === "My family"
                     ? t("A little reassurance for the people who matter most.")
                     : page === "Flood preparedness"
@@ -1697,7 +1695,7 @@ function Dashboard({
             </div>
           </div>
           {(page === "Overview" ||
-            page === "Live flood map" ||
+            page === "Flood map" ||
             page === "Evacuation routes") && (
             <div className="warning-banner">
               <div className="warning-symbol">
@@ -1705,8 +1703,8 @@ function Dashboard({
               </div>
               <div>
                 <h3>
-                  {t("Flood warning in your area")}{" "}
-                  <span className="warning-label">{t("ACTIVE")}</span>
+                  {language === "ja" ? "洪水警報の例" : "Sample flood warning"}{" "}
+                  <span className="warning-label">{language === "ja" ? "訓練" : "SIMULATION"}</span>
                 </h3>
                 <p>
                   {t(
@@ -1787,7 +1785,7 @@ function Dashboard({
                         <h2>{t("Rain radar")}</h2>
                       </div>
                       <span className="live-pill">
-                        <span className="live-dot" /> LIVE
+                        {language === "ja" ? "訓練" : "DEMO"}
                       </span>
                     </div>
                     <div className="rainfall-summary">
@@ -1845,7 +1843,7 @@ function Dashboard({
                     </div>
                     <button
                       className="text-button"
-                      onClick={() => setPage("Live flood map")}
+                      onClick={() => setPage("Flood map")}
                     >
                       {t("Explore map")} <Icon name="external" size={14} />
                     </button>
@@ -1969,13 +1967,13 @@ function Dashboard({
               </div>
             </>
           )}
-          {(page === "Live flood map" || page === "Evacuation routes") && (
+          {(page === "Flood map" || page === "Evacuation routes") && (
             <section className="card expanded-map">
               <div className="card-header">
                 <div className="section-title">
-                  <Icon name={page === "Live flood map" ? "map" : "route"} />
+                  <Icon name={page === "Flood map" ? "map" : "route"} />
                   <h2>
-                    {page === "Live flood map"
+                    {page === "Flood map"
                       ? t("Tokyo flood activity")
                       : t("Evacuation route preview")}
                   </h2>
@@ -2206,7 +2204,7 @@ function Dashboard({
               : modal === "invite"
                 ? t("Bring your family together")
                 : modal === "warning"
-                  ? t("Flood warning")
+                  ? language === "ja" ? "洪水警報の例" : "Sample flood warning"
                   : modal === "alerts"
                     ? t("Your latest updates")
                     : modal === "settings"
@@ -2894,7 +2892,7 @@ function Dashboard({
               <button
                 className="primary-button full-width"
                 onClick={() => {
-                  setPage("Live flood map")
+                  setPage("Flood map")
                   setModal(null)
                 }}
               >

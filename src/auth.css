@@ -157,10 +157,13 @@
   .auth-story-content h1 br{display:inline}
 }
 
-/* Shared river artwork and account screens */
+/* Account screens */
 .auth-shell{padding:0;background:white;color:#09244a;grid-template-columns:1fr minmax(470px,1fr)}
-.auth-shell .auth-story{position:sticky;top:0;height:100dvh;min-height:0;background:linear-gradient(#dff3ffbb,transparent 62%),url('/river.jpg') 65% center/cover;border:0;border-radius:0;padding:3vw 4vw;color:#09244a}
-.auth-story h1{margin-top:14vh;font-size:3.85vw;letter-spacing:-.055em;line-height:1.13;font-weight:800}
+.auth-shell .auth-story{position:sticky;top:0;height:100dvh;min-height:0;background:#0b2944;color:white;border:0;border-radius:0;padding:3vw 5vw}
+.account-intro{margin:auto 0;max-width:480px}
+.account-intro h1{font-size:clamp(34px,4vw,56px);font-weight:750;letter-spacing:-.04em;line-height:1.12}
+.account-intro p{font-size:18px;line-height:1.6;color:#d4e3ef;margin-top:20px}
+.account-intro p+p{border-top:1px solid #49617a;padding-top:24px;font-size:15px}
 .auth-story h1 span,.auth-main a,.auth-password button,.auth-main .auth-top-note,.auth-tabs button.active,.auth-footer a{color:#075adb}
 .auth-shell .auth-main{border:none;border-radius:0;background:white;width:100%;max-width:580px;margin:0 auto;padding:0 36px}
 .auth-top-note{text-align:left;font-size:14px}
@@ -170,16 +173,17 @@
 .auth-tabs,.auth-demo-note,.auth-mode-option.selected{background:#eff5ff;border-color:#dce8fa}
 .auth-tabs button,.auth-field .form-label,.auth-demo-note strong{font-size:14px;color:#163557}
 .auth-field .text-input{font-size:16px;border-radius:12px;color:#09244a;border-color:#cad8eb}
-.auth-field .text-input:focus{border-color:#0964ed;box-shadow:0 0 0 3px #deedff}
+.auth-field .text-input:focus{border-color:#075c9c;box-shadow:0 0 0 3px #deedff}
 .auth-password>button{font-size:13px;color:#075adb}
-.auth-main .auth-submit,.auth-main .auth-demo-button{border-radius:28px;height:48px;font-size:15px;justify-content:center;background:#0964ed;color:white;box-shadow:none}
+.auth-main .auth-submit,.auth-main .auth-demo-button{border-radius:6px;height:48px;font-size:15px;justify-content:center;background:#075c9c;color:white;box-shadow:none}
 .auth-main .auth-demo-button{background:white;color:#09244a;border-color:#cbd8e9}
 .auth-footer,.auth-demo-note p,.auth-demo-note strong{font-size:12px}
 @media(max-width:760px){
 .auth-shell{display:flex;flex-direction:column}
-.auth-shell .auth-story{position:static;height:126px;flex:none;background-position:center 65%;padding:20px;width:100%}
-.auth-story h1,.auth-top-note{display:none}
+.auth-shell .auth-story{position:static;height:auto;flex:none;padding:20px;width:100%}
+.account-intro,.auth-top-note{display:none}
 .auth-story .watermark{font-size:21px}
 .auth-shell .auth-main{padding:0 20px}
 .auth-form-container{padding:28px 0}
 }
+.auth-story::after{display:none}

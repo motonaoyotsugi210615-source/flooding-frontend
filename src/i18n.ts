@@ -22,7 +22,7 @@ const japanese: Record<string, string> = {
   "Your location is unavailable right now. Please try again.":
     "現在地を取得できません。もう一度お試しください。",
   Overview: "概要",
-  "Live flood map": "リアルタイム浸水マップ",
+  "Flood map": "浸水マップ",
   "Evacuation routes": "避難ルート",
   "My family": "家族",
   "Flood preparedness": "水害への備え",

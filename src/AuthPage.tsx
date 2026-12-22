@@ -110,12 +110,12 @@ export default function AuthPage({
   if (home)
     return (
       <div className="welcome" lang={language}>
-        <section className="river">
+        <section className="public-home">
           <header>
             <Watermark />
             <nav>
               <a href="#flood-map">{ja ? "浸水マップ" : "Flood map"}</a>
-              <a href="#features">{ja ? "機能" : "Features"}</a>
+              <a href="#features">{ja ? "防災準備" : "Preparedness"}</a>
               <button onClick={openDemo}>
                 {ja ? "デモを見る" : "Try demo"}
               </button>
@@ -144,29 +144,70 @@ export default function AuthPage({
               </button>
             </div>
           </header>
-          <div className="river-copy">
-            <h1>
-              {ja ? "浸水リスクを知り、" : "Stay ahead of floods."}
-              <br />
-              <span>{ja ? "大切な人を守る。" : "Keep your family safe."}</span>
-            </h1>
-            <p>
-              {ja
-                ? "雨の動きを確認し、避難経路を調べ、家族の安否を共有できます。"
-                : "Track rainfall, plan evacuation routes, and check in with loved ones."}
-            </p>
-            <div className="river-links">
-              <button onClick={() => openAccount("signup")}>
-                {ja ? "はじめる" : "Get started"}
-                {renderIcon("arrow")}
-              </button>
-              <a href="#flood-map">
-                {renderIcon("map")}
-                {ja ? "マップを見る" : "Explore map"}
-              </a>
+          <div className="planning">
+            <div className="planning-inner">
+              <div className="planning-copy">
+                <div className="region">
+                  {renderIcon("map")}
+                  {ja ? "東京都江戸川区" : "Edogawa, Tokyo"}
+                </div>
+                <h1>
+                  {ja
+                    ? "家族のための水害対策"
+                    : "Flood preparedness for your household"}
+                </h1>
+                <p>
+                  {ja
+                    ? "避難所や避難経路の例を確認し、家族の安否確認を練習できます。"
+                    : "Explore sample evacuation routes, review shelter locations and practice checking in with family."}
+                </p>
+                <div className="planning-actions">
+                  <button onClick={openDemo}>
+                    {ja ? "デモを開く" : "Open demo"}
+                    {renderIcon("arrow")}
+                  </button>
+                  <button onClick={() => openAccount("signup")}>
+                    {ja ? "アカウント作成" : "Create account"}
+                  </button>
+                </div>
+              </div>
+              <section
+                id="flood-map"
+                aria-label={ja ? "浸水マップの例" : "Flood map preview"}
+              >
+                {renderMap(openDemo)}
+                <div className="map-caption">
+                  {renderIcon("shield")}
+                  <p>
+                    <strong>{ja ? "訓練用マップ" : "Training map"}</strong>{" "}
+                    {ja
+                      ? "浸水・避難所・避難経路は架空です。避難判断には使用しないでください。"
+                      : "Flood zones, shelters and routes are simulated. Do not use this map for evacuation decisions."}
+                  </p>
+                </div>
+              </section>
             </div>
           </div>
         </section>
+        <div className="agency">
+          <div>
+            {renderIcon("bell")}
+            <strong>
+              {ja ? "現在の警報・注意報" : "Current weather warnings"}
+            </strong>
+          </div>
+          <a
+            href={
+              ja
+                ? "https://www.jma.go.jp/"
+                : "https://www.jma.go.jp/jma/indexe.html"
+            }
+            target="_blank"
+            rel="noreferrer"
+          >
+            {ja ? "気象庁" : "Japan Meteorological Agency"} ↗
+          </a>
+        </div>
         {error && (
           <p role="alert" className="storage-warning">
             {error}
@@ -177,17 +218,17 @@ export default function AuthPage({
             [
               "bell",
               ja ? "浸水警報" : "Flood alerts",
-              ja ? "地域のリスクを確認" : "Check local flood risk",
+              ja ? "警報の例を確認" : "Review a sample warning",
             ],
             [
               "route",
               ja ? "避難経路" : "Evacuation routes",
-              ja ? "近くの避難所を検索" : "Find nearby shelters",
+              ja ? "避難経路の例を確認" : "Explore a practice route",
             ],
             [
               "users",
               ja ? "家族の安否" : "Family check-ins",
-              ja ? "安否を共有" : "Share your safety status",
+              ja ? "安否確認を練習" : "Practice sharing your status",
             ],
           ] as const).map(([icon, title, detail]) => (
             <div key={icon}>
@@ -198,19 +239,6 @@ export default function AuthPage({
               </div>
             </div>
           ))}
-        </section>
-        <section id="flood-map">
-          <h2>{ja ? "浸水マップ" : "Flood map"}</h2>
-          <p>
-            {ja
-              ? "東京都江戸川区 · 浸水・避難所情報はシミュレーションです。"
-              : "Edogawa, Tokyo · Flood and shelter data are simulated."}
-          </p>
-          <div className="welcome-map">{renderMap(openDemo)}</div>
-          <button onClick={openDemo}>
-            {ja ? "デモを見る" : "Explore the demo"}
-            {renderIcon("arrow")}
-          </button>
         </section>
       </div>
     )
@@ -245,11 +273,19 @@ export default function AuthPage({
             </button>
           </div>
         </div>
-        <h1>
-          {ja ? "浸水リスクを知り、" : "Stay ahead of floods."}
-          <br />
-          <span>{ja ? "大切な人を守る。" : "Keep your family safe."}</span>
-        </h1>
+        <div className="account-intro">
+          <h1>{ja ? "水害に備える" : "Flood preparedness"}</h1>
+          <p>
+            {ja
+              ? "家族の防災計画と備蓄リストを確認できます。"
+              : "Review your household plan and keep track of emergency supplies."}
+          </p>
+          <p>
+            {ja
+              ? "警報、避難所、避難経路は訓練用です。"
+              : "Warnings, shelters and evacuation routes are simulated for practice."}
+          </p>
+        </div>
       </aside>
       <main className="auth-main">
         <div className="auth-top-note">
