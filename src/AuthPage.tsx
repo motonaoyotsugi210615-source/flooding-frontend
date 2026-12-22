@@ -125,6 +125,7 @@ export default function AuthPage({
               <a href="#flood-map">{ja ? "浸水マップ" : "Flood map"}</a>
               <a href="#features">{ja ? "防災準備" : "Preparedness"}</a>
               <a href="/philosophy">{ja ? "理念" : "Philosophy"}</a>
+              <a href="#community">{ja ? "団体向け" : "Organizations"}</a>
               <a href="#questions">{ja ? "よくある質問" : "FAQ"}</a>
               <a href="#contact">{ja ? "お問い合わせ" : "Contact"}</a>
               <button onClick={openDemo}>
@@ -220,6 +221,7 @@ export default function AuthPage({
                 </p>
                 <div className="demo-label">
                   {ja ? "デモの表示モード" : "Demo display mode"}
+                  <span>{ja ? "個人利用は無料" : "Free for individuals"}</span>
                 </div>
                 {modePicker}
                 <div className="planning-actions">
@@ -267,7 +269,7 @@ export default function AuthPage({
           <a
             href={
               ja
-                ? "https://www.jma.go.jp/"
+                ? "https://www.jma.go.jp/bosai/"
                 : "https://www.jma.go.jp/jma/indexe.html"
             }
             target="_blank"
@@ -321,6 +323,65 @@ export default function AuthPage({
             ))}
           </ol>
         </section>
+        <section className="forecast-plan">
+          <div>
+            <p>{ja ? "導入予定" : "Planned feature"}</p>
+            <h2>
+              {ja
+                ? "AIで最大10時間先までの洪水リスクを予測"
+                : "AI flood risk forecasts up to 10 hours ahead"}
+            </h2>
+            <p>
+              {ja
+                ? "時間ごとの洪水リスクの変化を確認できる機能を導入する予定です。現在、MizuAlertではAIによる洪水予測を提供していません。"
+                : "We plan to show how flood risk may change hour by hour. AI forecasts are not yet available in MizuAlert."}
+            </p>
+          </div>
+        </section>
+        <section id="community">
+          <p className="section-label">
+            {ja ? "ご利用プラン" : "Access and pricing"}
+          </p>
+          <h2>
+            {ja
+              ? "家庭での練習から、地域の防災訓練まで"
+              : "For households and community groups"}
+          </h2>
+          <div className="plan-options">
+            <article>
+              <h3>
+                {ja ? "個人・ご家庭" : "Individuals and families"}
+                <span>{ja ? "無料" : "Free"}</span>
+              </h3>
+              <p>
+                {ja
+                  ? "個人の方は無料でご利用いただけます。ご家族で表示モードを切り替えながら、安否確認や避難ルートの確認を練習できます。"
+                  : "Personal use is free. Switch between Standard, Senior and Kids modes to practice family check-ins and explore sample routes."}
+              </p>
+              <button onClick={openDemo}>
+                {ja ? "無料デモを試す" : "Try the free demo"}
+                {renderIcon("arrow")}
+              </button>
+            </article>
+            <article>
+              <h3>
+                {ja ? "団体・自治体" : "Organizations"}
+                <span>{ja ? "有料・個別見積もり" : "Paid · Custom quote"}</span>
+              </h3>
+              <p>
+                {ja
+                  ? "自治会、学校、企業、自治体向けに、地域や組織に合わせたサービスを提供します。参加者の年齢層や地域の課題を伺い、訓練シナリオや画面表示、安否確認の手順をご提案します。"
+                  : "We tailor MizuAlert to neighborhood groups, schools, businesses and local governments. Tell us about your participants and local concerns so we can propose training scenarios, screen layouts and check-in procedures."}
+              </p>
+              <a
+                href={`mailto:${contactEmail}?subject=${encodeURIComponent(ja ? "MizuAlert 団体導入のご相談" : "MizuAlert organizational deployment inquiry")}`}
+              >
+                {ja ? "団体導入・お見積もりのご相談" : "Request a consultation"}
+                {renderIcon("arrow")}
+              </a>
+            </article>
+          </div>
+        </section>
         <section id="questions">
           <div className="question-inner">
             <div>
@@ -363,6 +424,61 @@ export default function AuthPage({
               ))}
             </div>
           </div>
+        </section>
+        <section id="disaster-news">
+          <div>
+            <p className="section-label">
+              {ja ? "外部情報源" : "External sources"}
+            </p>
+            <h2>
+              {ja
+                ? "防災情報・災害ニュース"
+                : "Disaster news and official updates"}
+            </h2>
+            <p>
+              {ja
+                ? "各機関・報道機関のサイトで、最新の発表や地域ごとの状況をご確認ください。"
+                : "Open the Japanese-language sources below for current advisories, local conditions and news."}
+            </p>
+          </div>
+          <ul>
+            {[
+              [
+                "https://www.jma.go.jp/bosai/",
+                ja ? "気象庁" : "Japan Meteorological Agency",
+                ja ? "あなたの街の防災情報" : "Local weather warnings",
+              ],
+              [
+                "https://www.river.go.jp/",
+                ja
+                  ? "国土交通省"
+                  : "Ministry of Land, Infrastructure, Transport and Tourism",
+                ja
+                  ? "川の防災情報・水位・河川カメラ"
+                  : "River levels and cameras",
+              ],
+              [
+                "https://bosai.news.ntv.co.jp/",
+                ja ? "日テレ" : "Nippon TV",
+                ja ? "気象・防災情報" : "Weather and disaster coverage",
+              ],
+              [
+                "https://weathernews.jp/news/",
+                ja ? "ウェザーニュース" : "Weathernews",
+                ja
+                  ? "大雨・台風などの最新ニュース"
+                  : "Heavy rain and typhoon news",
+              ],
+            ].map(([url, source, topic]) => (
+              <li key={url}>
+                <a href={url} target="_blank" rel="noreferrer">
+                  <span>{source}</span>
+                  <strong>{topic}</strong>
+                  <span aria-hidden="true">↗</span>
+                </a>
+              </li>
+            ))}
+          </ul>
         </section>
         <section id="contact">
           <div>
