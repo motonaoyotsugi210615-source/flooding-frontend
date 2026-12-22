@@ -1,3 +1,4 @@
+import DemoModes from "./DemoModes"
 import Watermark from "./Watermark"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { divIcon, latLng } from "leaflet"
@@ -377,7 +378,7 @@ function FloodMap({
   large?: boolean
   route?: boolean
   family: FamilyMember[]
-  onPlan: () => void
+  onPlan?: () => void
   onStartEvacuation?: () => void
   language: Language
   locationLabel: string
@@ -728,9 +729,9 @@ function FloodMap({
             </span>
           )}
           <span>{formatDistance(shelterDistance, language)}</span>
-          <button onClick={onPlan}>
+          {onPlan && <button onClick={onPlan}>
             {t("View evacuation options")} <Icon name="arrow" size={14} />
-          </button>
+          </button>}
           <button
             className="popup-close"
             onClick={() => setSelected(false)}
@@ -1040,6 +1041,7 @@ function Dashboard({
       "Notification" in window ? Notification.permission : "unsupported",
     )
   const [routeStarted, setRouteStarted] = useState(false)
+  const ja = language === "ja"
   const simplifiedMode =
     account.profile === "accessibility" ||
     account.profile === "senior" ||
@@ -1296,8 +1298,8 @@ function Dashboard({
     setSafe(!safe)
     setToast(
       safe
-        ? "Your check-in has been cleared."
-        : "Your safe status is now visible in your demo family circle.",
+        ? (ja ? "安否確認を取り消しました。" : "Check-in cleared.")
+        : (ja ? "練習ができました。実際の通知は送信されません。" : "Practice check-in complete. No message was sent."),
     )
   }
   function toggleDistressAlert() {
@@ -1305,10 +1307,11 @@ function Dashboard({
     setDistressActive(next)
     setToast(
       next
-        ? "Disability support request is active. Nearby users can offer help."
-        : "Disability support request was cleared.",
+        ? (ja ? "訓練用の支援リクエストです。実際には送信されません。" : "Practice only. No assistance request was sent.")
+        : (ja ? "練習を終了しました。" : "Practice request cleared."),
     )
   }
+  const safeCount = family.filter((member, index) => index === 0 ? safe : member.status === "Safe").length
   const familyCard = (
     <section className="card family-card">
       <div className="card-header">
@@ -1327,7 +1330,7 @@ function Dashboard({
       </div>
       <div className="family-summary">
         <span className="status-dot" />
-        {safe ? 3 : 2} of {family.length} members marked safe
+        {ja ? `${family.length}人中${safeCount}人の無事を確認` : `${safeCount} of ${family.length} members marked safe`}
       </div>
       <div className="family-list">
         {family.map((member, index) => (
@@ -1342,7 +1345,7 @@ function Dashboard({
             </div>
             <div className="member-info">
               <div className="member-name">
-                {member.name}
+                {index === 0 ? account.name : member.name}
                 {index === 0 && <span className="you-tag">{t("You")}</span>}
                 <span className="member-time">{member.time}</span>
               </div>
@@ -1365,27 +1368,25 @@ function Dashboard({
           </div>
         ))}
       </div>
-      <button
+      {!(simplifiedMode && page === "Overview") && <button
         className={`safe-button ${safe ? "checked-in" : ""}`}
         onClick={checkIn}
       >
         <Icon name="shield" size={18} />
         {safe ? t("You're marked safe") : t("Mark myself as safe")}
         {safe && <Icon name="check" size={17} />}
-      </button>
-      <button
+      </button>}
+      {!kidsMode && <button
         className={`safe-button distress-button ${distressActive ? "checked-in" : ""}`}
         onClick={toggleDistressAlert}
       >
         <Icon name="warning" size={18} />
         {distressActive
-          ? t("Disability distress alert active")
-          : t("Request mobility assistance")}
-      </button>
+          ? (ja ? "支援依頼の練習を終了" : "End practice request")
+          : (ja ? "移動支援の依頼を練習" : "Practice requesting mobility support")}
+      </button>}
       <p className="family-footnote">
-        {distressActive
-          ? "Nearby users can see your support need and offer assistance."
-          : "If you have a mobility or sensory disability, make it visible early."}
+        {ja ? "練習用です。通知や支援依頼は送信されません。" : "Practice only. No messages or help requests are sent."}
       </p>
     </section>
   )
@@ -1524,7 +1525,7 @@ function Dashboard({
     </div>
   )
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-mode={seniorMode ? "senior" : account.profile}>
       <aside className="sidebar">
         <a
           className="brand"
@@ -1551,19 +1552,18 @@ function Dashboard({
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="prepared-card">
+          {!simplifiedMode && <div className="prepared-card">
             <span className="prepared-icon">
               <Icon name="shield" size={22} />
             </span>
             <h3>
-              A little preparation.
-              <br />A lot of peace of mind.
+              {ja ? "水害への備え" : "Household checklist"}
             </h3>
-            <p>Your flood-ready checklist is a good place to start.</p>
+            <p>{ja ? "持ち出し品や家族の集合場所を確認しましょう。" : "Review your supplies and family meeting point."}</p>
             <button onClick={() => setPage("Flood preparedness")}>
-              Get prepared <Icon name="arrow" size={16} />
+              {ja ? "リストを確認" : "View checklist"} <Icon name="arrow" size={16} />
             </button>
-          </div>
+          </div>}
           <button className="nav-item" onClick={() => setModal("settings")}>
             <Icon name="settings" size={19} />
             {t("Settings")}
@@ -1638,6 +1638,17 @@ function Dashboard({
           </div>
         </header>
         <main>
+          {account.id === "demo" && <section className="demo-bar">
+            <strong>{ja ? "デモモード" : "Demo mode"}</strong>
+            <DemoModes language={language} value={account.profile} onChange={(mode) => {
+              if (mode === account.profile) return
+              setPage("Overview")
+              setRouteStarted(false)
+              setToast("")
+              onProfileChange(mode)
+            }}/>
+            <button className="exit-demo" onClick={onSignOut}>{ja ? "デモを終了" : "Exit demo"}</button>
+          </section>}
           <div className="page-heading">
             <div>
               {page === "Overview" && (
@@ -1651,8 +1662,8 @@ function Dashboard({
                 {page === "Overview"
                   ? simplifiedMode
                     ? account.profile === "kids"
-                      ? "Quick safety check"
-                      : "Easy safety view"
+                      ? (ja ? "かぞくに つたえよう" : "Tell your family you’re safe")
+                      : (ja ? "防災メニュー" : "Safety overview")
                     : language === "ja" ? "防災ダッシュボード" : "Preparedness dashboard"
                   : page === "Flood map"
                     ? t("A clearer view of what’s nearby.")
@@ -1668,8 +1679,8 @@ function Dashboard({
                 {page === "Overview"
                   ? simplifiedMode
                     ? account.profile === "kids"
-                      ? "Check the map and tell a grown-up if you need help."
-                      : "See the key safety status and keep the next steps simple."
+                      ? (ja ? "おとなと いっしょに れんしゅうしよう。ほんとうの れんらくは とどきません。" : "Practice with a grown-up. No messages will be sent.")
+                      : (ja ? "訓練用の画面です。警報や家族の情報は架空です。" : "Practice only. Warnings and family updates are simulated.")
                     : language === "ja"
                       ? "警報、避難所、家族の安否は訓練用です。"
                       : "Alerts, shelter locations and family updates are simulated."
@@ -1694,7 +1705,7 @@ function Dashboard({
               <span className="last-update">{t("Illustrative data")}</span>
             </div>
           </div>
-          {(page === "Overview" ||
+          {!kidsMode && (page === "Overview" ||
             page === "Flood map" ||
             page === "Evacuation routes") && (
             <div className="warning-banner">
@@ -1721,12 +1732,27 @@ function Dashboard({
                   onClick={toggleDangerNotifications}
                 >
                   <Icon name="bell" size={16} />
-                  Enable automatic alerts
+                  {ja ? "訓練用の通知をオン" : "Enable demo notifications"}
                 </button>
               )}
             </div>
           )}
-          {page === "Overview" && (
+          {page === "Overview" && simplifiedMode && (
+            <div className="simple-overview">
+              <section className="simple-actions">
+                <h2>{kidsMode ? (ja ? "やってみよう" : "Let’s practice") : (ja ? "よく使う操作" : "Quick actions")}</h2>
+                <button className="check-action" onClick={checkIn} aria-pressed={safe}>
+                  <Icon name={safe ? "check" : "shield"} size={26}/>
+                  {safe ? (ja ? "安否確認ずみ・取り消す" : "Checked in · Undo") : kidsMode ? (ja ? "ぶじだよ" : "I’m safe") : t("Mark myself as safe")}
+                </button>
+                <button onClick={()=>setPage("My family")}><Icon name="users"/>{kidsMode && ja ? "かぞくを みる" : t("My family")}<Icon name="chevron"/></button>
+                <button onClick={()=>setPage("Flood map")}><Icon name="map"/>{kidsMode && ja ? "ちずを みる" : t("Flood map")}<Icon name="chevron"/></button>
+                {seniorMode && <button onClick={()=>setPage("Evacuation routes")}><Icon name="route"/>{t("Evacuation routes")}<Icon name="chevron"/></button>}
+              </section>
+              {familyCard}
+            </div>
+          )}
+          {page === "Overview" && !simplifiedMode && (
             <>
               <div className="stats-grid">
                 <div className="stat-card">
@@ -1978,12 +2004,9 @@ function Dashboard({
                       : t("Evacuation route preview")}
                   </h2>
                 </div>
-                <button
-                  className="primary-button"
-                  onClick={() => setModal("route")}
-                >
+                {!kidsMode && <button className="primary-button" onClick={() => setModal("route")}>
                   {t("Plan evacuation")} <Icon name="arrow" size={16} />
-                </button>
+                </button>}
               </div>
               <FloodMap
                 large
@@ -1992,8 +2015,8 @@ function Dashboard({
                 locationLabel={currentLocation}
                 userPosition={mapUserPosition}
                 route={page === "Evacuation routes"}
-                onPlan={() => setModal("route")}
-                onStartEvacuation={() => {
+                onPlan={kidsMode ? undefined : () => setModal("route")}
+                onStartEvacuation={kidsMode ? undefined : () => {
                   setRouteStarted(true)
                   setPage("Evacuation routes")
                   setModal("route")

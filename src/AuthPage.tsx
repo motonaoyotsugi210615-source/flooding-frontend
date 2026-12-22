@@ -1,3 +1,4 @@
+import DemoModes from "./DemoModes"
 import Watermark from "./Watermark"
 import "./welcome.css"
 import { useRef, useState } from "react"
@@ -85,9 +86,13 @@ export default function AuthPage({
 
   const [home, setHome] = useState(true)
   const ja = language === "ja"
+  const [demoMode, setDemoMode] = useState<Account["profile"]>("standard")
+  const modePicker = (
+    <DemoModes language={language} value={demoMode} onChange={setDemoMode} />
+  )
   function openDemo() {
     try {
-      onAuthenticated(enterDemo())
+      onAuthenticated(enterDemo(demoMode))
       window.scrollTo(0, 0)
     } catch {
       setError(
@@ -161,6 +166,10 @@ export default function AuthPage({
                     ? "避難所や避難経路の例を確認し、家族の安否確認を練習できます。"
                     : "Explore sample evacuation routes, review shelter locations and practice checking in with family."}
                 </p>
+                <div className="demo-label">
+                  {ja ? "デモの表示モード" : "Demo display mode"}
+                </div>
+                {modePicker}
                 <div className="planning-actions">
                   <button onClick={openDemo}>
                     {ja ? "デモを開く" : "Open demo"}
@@ -240,6 +249,14 @@ export default function AuthPage({
             </div>
           ))}
         </section>
+        <footer className="public-footer">
+          <Watermark />
+          <div>
+            <span>Founder</span>
+            <strong lang="ja">代継統直</strong>
+            <span lang="ja">（よつぎもとなお）</span>
+          </div>
+        </footer>
       </div>
     )
   return (
@@ -535,6 +552,7 @@ export default function AuthPage({
             {t("or take a look around")}
             <span />
           </div>
+          {modePicker}
           <button
             className="outline-button auth-demo-button"
             disabled={busy}
@@ -546,9 +564,9 @@ export default function AuthPage({
           <div className="auth-demo-note">
             {renderIcon("shield")}
             <p>
-              <strong>The demo stays in this browser.</strong> Accounts you
-              create are stored on the MizuAlert server. Flood alerts, shelters
-              and family locations shown in the app are simulated.
+              {ja
+                ? "デモはこのブラウザ内で動作します。警報、避難所、家族の位置は訓練用です。"
+                : "The demo stays in this browser. Alerts, shelters and family locations are simulated."}
             </p>
           </div>
         </div>

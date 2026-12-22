@@ -288,9 +288,9 @@ export async function saveAccountData(
   return result.data
 }
 
-export function enterDemo(): Account {
-  storeSession({ kind: "demo", profile: demoAccount.profile }, false)
-  return { ...demoAccount }
+export function enterDemo(profile: AccountProfile = "standard"): Account {
+  storeSession({ kind: "demo", profile }, false)
+  return { ...demoAccount, profile }
 }
 
 export function signOut() {
