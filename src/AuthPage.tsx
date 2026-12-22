@@ -1,3 +1,4 @@
+import RainMap from "./RainMap"
 import DemoModes from "./DemoModes"
 import Watermark from "./Watermark"
 import "./welcome.css"
@@ -15,12 +16,10 @@ const contactEmail = "mizualertjapan@gmail.com"
 export default function AuthPage({
   onAuthenticated,
   renderIcon,
-  renderMap,
   language,
   onLanguageChange,
 }: {
   onAuthenticated: (account: Account) => void
-  renderMap: (openDemo: () => void) => ReactNode
   renderIcon: (name: AuthIcon) => ReactNode
   language: Language
   onLanguageChange: (language: Language) => void
@@ -101,7 +100,7 @@ export default function AuthPage({
       setError(
         ja
           ? "ブラウザのストレージを許可してください。"
-          : "Allow site storage in your browser to open the demo.",
+          : "Allow site storage in your browser to continue as a guest.",
       )
     }
   }
@@ -122,14 +121,14 @@ export default function AuthPage({
           <header>
             <Watermark />
             <nav>
-              <a href="#flood-map">{ja ? "浸水マップ" : "Flood map"}</a>
+              <a href="#flood-map">{ja ? "雨雲レーダー" : "Rain radar"}</a>
               <a href="#features">{ja ? "防災準備" : "Preparedness"}</a>
               <a href="/philosophy">{ja ? "理念" : "Philosophy"}</a>
               <a href="#community">{ja ? "団体向け" : "Organizations"}</a>
               <a href="#questions">{ja ? "よくある質問" : "FAQ"}</a>
               <a href="#contact">{ja ? "お問い合わせ" : "Contact"}</a>
               <button onClick={openDemo}>
-                {ja ? "デモを見る" : "Try demo"}
+                {ja ? "ゲスト利用" : "Guest access"}
               </button>
             </nav>
             <div className="water-actions">
@@ -216,17 +215,17 @@ export default function AuthPage({
                 </h1>
                 <p>
                   {ja
-                    ? "避難所や避難経路の例を確認し、家族の安否確認を練習できます。"
-                    : "Explore sample evacuation routes, review shelter locations and practice checking in with family."}
+                    ? "雨雲の動きや公的な防災情報を確認し、ご家族との連絡や避難の準備に役立てられます。"
+                    : "Track rainfall, check official sources and stay in touch with your family."}
                 </p>
                 <div className="demo-label">
-                  {ja ? "デモの表示モード" : "Demo display mode"}
+                  {ja ? "表示モード" : "Display mode"}
                   <span>{ja ? "個人利用は無料" : "Free for individuals"}</span>
                 </div>
                 {modePicker}
                 <div className="planning-actions">
                   <button onClick={openDemo}>
-                    {ja ? "デモを開く" : "Open demo"}
+                    {ja ? "ゲストで開く" : "Open as guest"}
                     {renderIcon("arrow")}
                   </button>
                   <button onClick={() => openAccount("signup")}>
@@ -236,25 +235,9 @@ export default function AuthPage({
               </div>
               <section
                 id="flood-map"
-                aria-label={ja ? "浸水マップの例" : "Flood map preview"}
+                aria-label={ja ? "雨雲レーダー" : "Rain radar"}
               >
-                <div className="map-title">
-                  <span>
-                    {renderIcon("map")}
-                    {ja ? "浸水マップ" : "Flood map"}
-                  </span>
-                  <span>{ja ? "訓練用データ" : "Simulation"}</span>
-                </div>
-                {renderMap(openDemo)}
-                <div className="map-caption">
-                  {renderIcon("shield")}
-                  <p>
-                    <strong>{ja ? "訓練用マップ" : "Training map"}</strong>{" "}
-                    {ja
-                      ? "浸水・避難所・避難経路は架空です。避難判断には使用しないでください。"
-                      : "Flood zones, shelters and routes are simulated. Do not use this map for evacuation decisions."}
-                  </p>
-                </div>
+                <RainMap language={language} />
               </section>
             </div>
           </div>
@@ -284,32 +267,34 @@ export default function AuthPage({
           </p>
         )}
         <section id="features">
-          <p className="section-label">{ja ? "デモガイド" : "Demo guide"}</p>
+          <p className="section-label">{ja ? "使い方" : "How it works"}</p>
           <h2>
-            {ja ? "家族で練習する3つのこと" : "Three ways to practice together"}
+            {ja
+              ? "水害に備えるための情報をひとつに"
+              : "Flood information for your household"}
           </h2>
           <ol>
             {([
               [
                 "bell",
-                ja ? "警報の見方を知る" : "Read a sample warning",
+                ja ? "雨の状況を見る" : "Review rainfall",
                 ja
-                  ? "標準モードで江戸川区の洪水警報の例を開き、対象地域と、地図上で示された浸水エリアを確認します。"
-                  : "In Standard mode, open the sample warning for Edogawa. Compare the area named in the warning with the flood zone on the map.",
+                  ? "雨雲レーダーで観測時刻と雨の分布を確認。気象庁の警報や国土交通省の河川水位にもアクセスできます。"
+                  : "Check radar timestamps and rainfall patterns. Open official warnings and river level reports.",
               ],
               [
                 "route",
-                ja ? "避難経路をたどる" : "Trace a practice route",
+                ja ? "避難先を確認" : "Check evacuation options",
                 ja
-                  ? "標準またはシニアモードで避難ルートを開き、出発地点から避難所の例まで地図をたどります。家族で集合場所を話し合うきっかけにしてください。"
-                  : "In Standard or Senior mode, follow the example route to a simulated shelter. Use it to start a conversation about where your household would meet.",
+                  ? "自治体の発表で避難先の開設状況を確認してください。雨の表示だけでは道路の安全性は判断できません。"
+                  : "Check local notices for open shelters. Rain radar alone cannot establish road safety.",
               ],
               [
                 "users",
-                ja ? "安否確認を試す" : "Practice a family check-in",
+                ja ? "家族に連絡" : "Contact your family",
                 ja
-                  ? "キッズモードで「ぶじだよ」を押して、家族の一覧で表示がどう変わるか一緒に確認します。実際にメッセージは送信されません。"
-                  : "Switch to Kids mode and choose “I’m safe”. Watch the status change in the family list together. No message leaves the demo.",
+                  ? "今の状況を入力し、端末の共有機能やコピーを使って、普段の連絡アプリから送信できます。"
+                  : "Write a status update, then share or copy it to your usual messaging app.",
               ],
             ] as const).map(([icon, title, copy], i) => (
               <li key={icon}>
@@ -344,7 +329,7 @@ export default function AuthPage({
           </p>
           <h2>
             {ja
-              ? "家庭での練習から、地域の防災訓練まで"
+              ? "ご家庭から地域の防災まで"
               : "For households and community groups"}
           </h2>
           <div className="plan-options">
@@ -355,11 +340,11 @@ export default function AuthPage({
               </h3>
               <p>
                 {ja
-                  ? "個人の方は無料でご利用いただけます。ご家族で表示モードを切り替えながら、安否確認や避難ルートの確認を練習できます。"
-                  : "Personal use is free. Switch between Standard, Senior and Kids modes to practice family check-ins and explore sample routes."}
+                  ? "個人の方は無料でご利用いただけます。ご家族で表示モードを切り替えながら、雨雲レーダーや防災リストを利用できます。"
+                  : "Personal use is free. Switch between Standard, Senior and Kids modes to review rainfall and manage your checklist."}
               </p>
               <button onClick={openDemo}>
-                {ja ? "無料デモを試す" : "Try the free demo"}
+                {ja ? "無料で使う" : "Open dashboard"}
                 {renderIcon("arrow")}
               </button>
             </article>
@@ -370,8 +355,8 @@ export default function AuthPage({
               </h3>
               <p>
                 {ja
-                  ? "自治会、学校、企業、自治体向けに、地域や組織に合わせたサービスを提供します。参加者の年齢層や地域の課題を伺い、訓練シナリオや画面表示、安否確認の手順をご提案します。"
-                  : "We tailor MizuAlert to neighborhood groups, schools, businesses and local governments. Tell us about your participants and local concerns so we can propose training scenarios, screen layouts and check-in procedures."}
+                  ? "自治会、学校、企業、自治体向けに、地域や組織に合わせたサービスを提供します。参加者の年齢層や地域の課題を伺い、情報の表示方法や連絡手順をご提案します。"
+                  : "We tailor MizuAlert to neighborhood groups, schools, businesses and local governments. Tell us about your participants and local concerns so we can propose screen layouts and communication procedures."}
               </p>
               <a
                 href={`mailto:${contactEmail}?subject=${encodeURIComponent(ja ? "MizuAlert 団体導入のご相談" : "MizuAlert organizational deployment inquiry")}`}
@@ -394,27 +379,25 @@ export default function AuthPage({
               {[
                 [
                   ja
-                    ? "地図の情報は実際のものですか？"
-                    : "Which parts of the map are real?",
+                    ? "地図の情報源は？"
+                    : "Where does the map data come from?",
                   ja
-                    ? "背景地図はOpenStreetMap、雨雲レーダーはRainViewerのデータです。浸水エリア、警報、避難所、避難経路は訓練用です。避難判断には使用しないでください。"
-                    : "OpenStreetMap supplies the base map and RainViewer supplies rainfall radar when available. Flood zones, warnings, shelters and routes are simulated. Do not use them for evacuation decisions.",
+                    ? "背景地図はOpenStreetMap、雨雲レーダーはRainViewerの観測データです。浸水や通行止めは自動検知しません。"
+                    : "The map uses OpenStreetMap and RainViewer observations. Flooding and road closures are not detected automatically.",
+                ],
+                [
+                  ja ? "登録は必要ですか？" : "Do I need an account?",
+                  ja
+                    ? "ゲストでも利用できます。ゲストのリストはこの端末に保存されます。"
+                    : "Guest access is free. Guest checklists stay on this device.",
                 ],
                 [
                   ja
-                    ? "登録しなくても試せますか？"
-                    : "Can I try the demo without an account?",
+                    ? "家族への連絡は自動ですか？"
+                    : "Are messages sent automatically?",
                   ja
-                    ? "はい。表示モードを選んで「デモを開く」を押してください。デモ中も画面上部からモードを切り替えられます。"
-                    : "Yes. Choose a display mode and select “Open demo”. You can switch modes at the top of the dashboard without signing up.",
-                ],
-                [
-                  ja
-                    ? "安否確認で家族に連絡できますか？"
-                    : "Does checking in notify my family?",
-                  ja
-                    ? "いいえ。デモ内の家族一覧だけが更新されます。実際の連絡や支援依頼は送信されません。"
-                    : "No. Checking in updates the family list in the demo. It does not contact relatives or send a request for assistance.",
+                    ? "いいえ。共有機能またはコピーを使い、宛先と内容を確認して送信してください。"
+                    : "No. Share or copy your message and choose the recipient yourself.",
                 ],
               ].map(([question, answer], index) => (
                 <details key={index}>
@@ -548,17 +531,23 @@ export default function AuthPage({
           </div>
         </div>
         <div className="account-intro">
-          <h1>{ja ? "水害に備える" : "Flood preparedness"}</h1>
+          <span className="access-label">
+            {ja ? "防災情報センター" : "Flood information"}
+          </span>
+          <h1>
+            {ja ? "雨の変化を、" : "Track the rain."}
+            <br />
+            <span>{ja ? "家族の備えに。" : "Stay connected."}</span>
+          </h1>
           <p>
             {ja
-              ? "家族の防災計画と備蓄リストを確認できます。"
-              : "Review your household plan and keep track of emergency supplies."}
+              ? "雨雲の動きと公的な防災情報を確認し、家族への連絡や持ち出し品の管理をひとつの画面で。"
+              : "See rainfall observations, open official alerts and manage your household checklist in one place."}
           </p>
-          <p>
-            {ja
-              ? "警報、避難所、避難経路は訓練用です。"
-              : "Warnings, shelters and evacuation routes are simulated for practice."}
-          </p>
+          <div className="access-links">
+            {renderIcon("map")} {ja ? "雨雲レーダー" : "Rain radar"} <i />
+            {renderIcon("users")} {ja ? "家族への連絡" : "Family messages"}
+          </div>
         </div>
       </aside>
       <main className="auth-main">
@@ -579,7 +568,9 @@ export default function AuthPage({
           </h2>
           <p className="auth-subtitle">
             {mode === "signin"
-              ? t("Sign in to your safety dashboard and family circle.")
+              ? ja
+                ? "防災ダッシュボードを開きます。"
+                : "Access your dashboard and personal checklist."
               : t(
                   "Create your account and take the first step toward being flood ready.",
                 )}
@@ -639,14 +630,16 @@ export default function AuthPage({
                         }
                         autoComplete="username"
                         placeholder="aoi.sato"
-                        pattern="[a-z0-9][a-z0-9._-]{2,23}"
+                        pattern="[a-z0-9][a-z0-9._\-]{2,23}"
                         required
                         minLength={3}
                         maxLength={24}
                       />
                     </div>
                     <small className="auth-input-hint">
-                      {t("Family can use this username to find you.")}
+                      {ja
+                        ? "ログインに使用します。"
+                        : "Use this name to sign in."}
                     </small>
                   </div>
                 </>
@@ -707,12 +700,20 @@ export default function AuthPage({
                     }
                     aria-pressed={showPassword}
                   >
-                    {showPassword ? "Hide" : "Show"}
+                    {showPassword
+                      ? ja
+                        ? "隠す"
+                        : "Hide"
+                      : ja
+                        ? "表示"
+                        : "Show"}
                   </button>
                 </div>
                 {mode === "signup" && (
                   <small id="password-hint" className="auth-input-hint">
-                    At least 8 characters. Please don’t reuse a real password.
+                    {ja
+                      ? "8文字以上のパスワードを設定してください。"
+                      : "Use at least 8 characters."}
                   </small>
                 )}
               </div>
@@ -737,41 +738,14 @@ export default function AuthPage({
                     />
                   </div>
                   <div className="auth-field">
-                    <label className="form-label">Choose a mode</label>
-                    <div className="auth-mode-grid">
-                      {[
-                        {
-                          value: "standard",
-                          label: "Standard mode",
-                          hint: "Full view and all features",
-                        },
-                        {
-                          value: "senior",
-                          label: "Senior mode",
-                          hint: "Larger text and simpler actions",
-                        },
-                        {
-                          value: "kids",
-                          label: "Kids mode",
-                          hint: "Fewer steps and gentler instructions",
-                        },
-                      ].map((option) => (
-                        <button
-                          key={option.value}
-                          type="button"
-                          className={`auth-mode-option ${
-                            profile === option.value ? "selected" : ""
-                          }`}
-                          aria-pressed={profile === option.value}
-                          onClick={() =>
-                            setProfile(option.value as Account["profile"])
-                          }
-                        >
-                          <strong>{option.label}</strong>
-                          <span>{option.hint}</span>
-                        </button>
-                      ))}
-                    </div>
+                    <label className="form-label">
+                      {ja ? "表示モード" : "Display mode"}
+                    </label>
+                    <DemoModes
+                      language={language}
+                      value={profile}
+                      onChange={setProfile}
+                    />
                   </div>
                 </>
               )}
@@ -806,7 +780,7 @@ export default function AuthPage({
           </form>
           <div className="auth-divider">
             <span />
-            {t("or take a look around")}
+            {ja ? "登録なしで利用" : "No account required"}
             <span />
           </div>
           {modePicker}
@@ -816,16 +790,8 @@ export default function AuthPage({
             onClick={openDemo}
           >
             {renderIcon("map")}
-            {t("Explore the demo")}
+            {ja ? "ゲストで続ける" : "Continue as guest"}
           </button>
-          <div className="auth-demo-note">
-            {renderIcon("shield")}
-            <p>
-              {ja
-                ? "デモはこのブラウザ内で動作します。警報、避難所、家族の位置は訓練用です。"
-                : "The demo stays in this browser. Alerts, shelters and family locations are simulated."}
-            </p>
-          </div>
         </div>
         <footer className="auth-footer">
           <span>

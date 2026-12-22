@@ -14,20 +14,20 @@ export default function Philosophy() {
     [
       ja ? "家族の会話から始める" : "Start with a conversation",
       ja
-        ? "「離れているとき、どうやって無事を伝える？」。訓練用の地図や安否確認をきっかけに、家族で集合場所や連絡方法を話し合えるようにします。"
-        : "If we’re apart, how will we let each other know we’re safe? A practice map and a sample check-in give families a place to start talking about meeting points and ways to stay in touch.",
+        ? "「離れているとき、どうやって無事を伝える？」。家族への連絡や防災リストをきっかけに、家族で集合場所や連絡方法を話し合えるようにします。"
+        : "If we’re apart, how will we let each other know we’re safe? A household checklist and a family message give families a place to start talking about meeting points and ways to stay in touch.",
     ],
     [
-      ja ? "同じ練習を、それぞれのペースで" : "Make room for different needs",
+      ja ? "世代を問わず使いやすく" : "Make room for different needs",
       ja
-        ? "一度に地図とリストを見たい人も、大きなボタンで一つずつ操作したい人もいます。標準・シニア・キッズの表示を切り替えて、家族それぞれが自分のペースで練習できます。"
-        : "One person may want a map and a checklist. Another may prefer one large button at a time. Standard, Senior and Kids modes let each person practice in a way that feels comfortable.",
+        ? "一度に地図とリストを見たい人も、大きなボタンで一つずつ操作したい人もいます。標準・シニア・キッズの表示を切り替えて、家族それぞれが自分に合う方法で情報を確認できます。"
+        : "One person may want a map and a checklist. Another may prefer one large button at a time. Standard, Senior and Kids modes let each person review information in a way that feels comfortable.",
     ],
     [
-      ja ? "訓練と実際の情報を区別する" : "Be clear about what’s simulated",
+      ja ? "情報の出どころを明確に" : "Show the source",
       ja
-        ? "地図上の浸水区域、避難所、経路、警報は訓練用です。安否確認や支援依頼は実際には送信されません。デモを避難の判断に使わないでください。"
-        : "Flood zones, shelters, routes and warnings in MizuAlert are practice examples. Check-ins and requests for help do not send messages. Do not use the demo to make evacuation decisions.",
+        ? "雨雲レーダーに観測時刻を示し、気象庁や国土交通省の防災情報へ直接つなぎます。雨量だけから浸水や道路の安全性を判断することはできません。"
+        : "We show radar timestamps and link directly to Japanese weather and river authorities. Rainfall alone cannot establish flood conditions or road safety.",
     ],
   ]
   return (
@@ -60,11 +60,11 @@ export default function Philosophy() {
             <h1>
               {ja ? "もしもの前に、" : "A family plan starts"}
               <br />
-              <span>{ja ? "家族で練習を。" : "with practice."}</span>
+              <span>{ja ? "家族で備える。" : "at home."}</span>
             </h1>
             <p>
               {ja
-                ? "MizuAlertは、子どもからシニアまで、家族みんなが水害への備えを一緒に練習できる場をつくります。"
+                ? "MizuAlertは、子どもからシニアまで、家族みんなが水害への備えを一緒に進められる環境をつくります。"
                 : "We’re building MizuAlert so that every generation in a household can take part in preparing for floods."}
             </p>
           </div>

@@ -15,3 +15,4 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   </React.StrictMode>,
 )
 import "./modes.css"
+import "./operations.css"
