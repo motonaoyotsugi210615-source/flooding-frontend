@@ -12,8 +12,8 @@ declare const CONFIG: { ORS_API_KEY?: string; ORS_BASE?: string }
 
 const messages = {
   config: [
-    "Route search is not configured. Check config.js.",
-    "経路検索の設定がありません。config.js を確認してください。",
+    "Route search is not set up yet.",
+    "経路検索はまだ設定されていません。",
   ],
   denied: [
     "403: API key rejected. Check config.js.",
@@ -216,31 +216,36 @@ export async function searchRoute(
       return { error: "blocked" }
     return result
   }
-  if (typeof CONFIG === "undefined" || !CONFIG.ORS_BASE || !CONFIG.ORS_API_KEY)
-    return { error: "config" }
+  // 手元では config.js のキーで直接、公開サイトではNetlifyの関数を通して検索します。
+  const local =
+    typeof CONFIG !== "undefined" && CONFIG.ORS_BASE && CONFIG.ORS_API_KEY
+      ? { base: CONFIG.ORS_BASE, key: CONFIG.ORS_API_KEY }
+      : undefined
+  if (!local && import.meta.env.DEV) return { error: "config" }
   const request = async (): Promise<Result> => {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 15000)
     try {
+      const query = {
+        coordinates: [geo(start), geo(end)],
+        options: { avoid_polygons: avoidance(areas) },
+      }
       const response = await fetch(
-        CONFIG.ORS_BASE!.replace(/\/+$/, "") +
-          "/v2/directions/" +
-          mode +
-          "/geojson",
+        local
+          ? `${local.base.replace(/\/+$/, "")}/v2/directions/${mode}/geojson`
+          : "/route-search",
         {
           method: "POST",
           headers: {
-            Authorization: CONFIG.ORS_API_KEY!,
+            ...(local ? { Authorization: local.key } : {}),
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({
-            coordinates: [geo(start), geo(end)],
-            options: { avoid_polygons: avoidance(areas) },
-          }),
+          body: JSON.stringify(local ? query : { mode, ...query }),
           signal: controller.signal,
           redirect: "error",
         },
       )
+      if (response.status === 501) return { error: "config" }
       if (response.status === 429)
         return { error: "limit", route: saved?.route, cached: !!saved }
       if (response.status === 403 || response.status === 401)
