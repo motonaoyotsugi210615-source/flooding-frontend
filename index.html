@@ -10,6 +10,14 @@
   <body>
     <!-- figma:body-start -->
     <div id="root"></div>
+    <script type="module">
+      // Load the ignored local config only in development, never in a build.
+      if (import.meta.env.DEV) {
+        const config = document.createElement("script")
+        config.src = "/config.js"
+        document.head.appendChild(config)
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
     <!-- figma:body-end -->
   </body>

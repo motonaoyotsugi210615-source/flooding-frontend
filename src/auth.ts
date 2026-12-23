@@ -288,6 +288,77 @@ export async function saveAccountData(
   return result.data
 }
 
+/** アプリの利用者が向かっている人数(避難所の共通IDごと)。 */
+export async function loadEvacuationCounts(ids: string[]) {
+  const { counts } = await api<{ counts: Record<string, number> }>(
+    `/evacuations?shelters=${ids.join(",")}`,
+  )
+  return counts
+}
+
+export async function loadMyEvacuation() {
+  const result = await api<{ shelterId: string | null }>("/evacuations/me", {
+    token: currentToken(),
+  })
+  return result.shelterId
+}
+
+export async function saveMyEvacuation(shelterId: string | null) {
+  await api("/evacuations", {
+    method: "POST",
+    body: { shelterId },
+    token: currentToken(),
+  })
+}
+
+// ---- 親子のつながりと「たすけを よぶ」 ----
+export type HelpShelter = {
+  id: string
+  name: string
+  address: string
+  lat: number
+  lng: number
+}
+export type HelpRequest = {
+  latitude: number | null
+  longitude: number | null
+  accuracy: number | null
+  createdAt: number
+  answer: "pickup" | "meet" | null
+  parentName: string | null
+  shelter: HelpShelter | null
+}
+export type HelpState = {
+  parents: { id: string; name: string }[]
+  children: { id: string; name: string; help: HelpRequest | null }[]
+  mine: HelpRequest | null
+}
+
+export function loadHelp() {
+  return api<HelpState>("/help", { token: currentToken() })
+}
+function post<T>(path: string, body: unknown) {
+  return api<T>(path, { method: "POST", body, token: currentToken() })
+}
+export const makeLinkCode = () => post<{ code: string }>("/family/code", {})
+export const linkParent = (code: string) =>
+  post<HelpState>("/family/link", { code })
+export const unlinkFamily = (id: string) =>
+  post<HelpState>("/family/unlink", { id })
+export const sendHelp = () => post<HelpState>("/help", {})
+export const sendHelpLocation = (
+  latitude: number,
+  longitude: number,
+  accuracy: number,
+) => post<HelpState>("/help", { latitude, longitude, accuracy, update: true })
+export const answerHelp = (
+  childId: string,
+  answer: "pickup" | "meet",
+  shelter?: HelpShelter,
+) => post<HelpState>("/help/answer", { childId, answer, shelter })
+export const endHelp = (childId?: string) =>
+  post<HelpState>("/help/end", childId ? { childId } : {})
+
 export function enterDemo(profile: AccountProfile = "standard"): Account {
   storeSession({ kind: "demo", profile }, false)
   return { ...demoAccount, profile }

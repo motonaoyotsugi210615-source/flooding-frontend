@@ -3,7 +3,7 @@ import express from "express"
 import Database from "better-sqlite3"
 import { mkdirSync } from "node:fs"
 import { dirname, resolve } from "node:path"
-import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto"
+import { createHash, randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual } from "node:crypto"
 import { promisify } from "node:util"
 
 const scrypt = promisify(scryptCallback)
@@ -28,6 +28,31 @@ db.exec(`
     token_hash TEXT PRIMARY KEY,
     account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS evacuations (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    shelter_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS family_links (
+    child_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    parent_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    PRIMARY KEY (child_id, parent_id)
+  );
+  CREATE TABLE IF NOT EXISTS link_codes (
+    parent_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    code TEXT NOT NULL UNIQUE,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS help_requests (
+    child_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    latitude REAL,
+    longitude REAL,
+    accuracy REAL,
+    created_at INTEGER NOT NULL,
+    answer TEXT,
+    parent_id TEXT,
+    shelter TEXT
   );
 `)
 
@@ -86,6 +111,9 @@ function requireSession(request, response, next) {
   request.tokenHash = tokenHash
   next()
 }
+// 避難先の人数。1人につき1か所だけで、3時間たつと数えません。現在地は保存しません。
+const evacuationLifetime = 3 * 60 * 60 * 1000
+const shelterId = /^E\d{13}$/
 function createSession(accountId, response, remember = true) {
   const token = randomBytes(32).toString("base64url")
   db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now())
@@ -155,6 +183,143 @@ app.post("/api/auth/logout", (request, response) => {
   if (token) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashToken(token))
   response.clearCookie(COOKIE, { httpOnly: true, secure: cookieSecure, sameSite: cookieSameSite, path: "/api" })
   response.status(204).end()
+})
+// 返すのは人数だけです。だれが向かっているかは返しません。
+app.get("/api/evacuations", (request, response) => {
+  const ids = typeof request.query.shelters === "string" ? [...new Set(request.query.shelters.split(","))] : []
+  if (!ids.length || ids.length > 10 || !ids.every((id) => shelterId.test(id)))
+    return error(response, 400, "Choose valid shelters.")
+  const count = db.prepare("SELECT COUNT(*) AS total FROM evacuations WHERE shelter_id = ? AND created_at > ?")
+  const since = Date.now() - evacuationLifetime
+  response.set("Cache-Control", "no-store")
+  response.json({ counts: Object.fromEntries(ids.map((id) => [id, count.get(id, since).total])) })
+})
+app.get("/api/evacuations/me", requireSession, (request, response) => {
+  const row = db.prepare("SELECT shelter_id FROM evacuations WHERE account_id = ? AND created_at > ?")
+    .get(request.account.id, Date.now() - evacuationLifetime)
+  response.set("Cache-Control", "no-store")
+  response.json({ shelterId: row?.shelter_id ?? null })
+})
+app.post("/api/evacuations", requireSession, (request, response) => {
+  const id = request.body?.shelterId
+  if (id !== null && !(typeof id === "string" && shelterId.test(id))) return error(response, 400, "Choose a valid shelter.")
+  db.prepare("DELETE FROM evacuations WHERE account_id = ? OR created_at <= ?")
+    .run(request.account.id, Date.now() - evacuationLifetime)
+  if (id) db.prepare("INSERT INTO evacuations (account_id, shelter_id, created_at) VALUES (?, ?, ?)")
+    .run(request.account.id, id, Date.now())
+  response.json({ shelterId: id })
+})
+// ---- 親子のつながりと「たすけを よぶ」 ----
+// 助けの知らせと子どもの場所を見られるのは、つながっている保護者だけです。
+const helpLifetime = 3 * 60 * 60 * 1000
+const codeLifetime = 10 * 60 * 1000
+function purgeHelp() {
+  db.prepare("DELETE FROM help_requests WHERE created_at <= ?").run(Date.now() - helpLifetime)
+  db.prepare("DELETE FROM link_codes WHERE expires_at <= ?").run(Date.now())
+}
+purgeHelp()
+setInterval(purgeHelp, 60000).unref()
+
+const linked = (childId, parentId) =>
+  Boolean(db.prepare("SELECT 1 FROM family_links WHERE child_id = ? AND parent_id = ?").get(childId, parentId))
+function helpState(id) {
+  purgeHelp()
+  const parents = db.prepare("SELECT accounts.id, accounts.name FROM family_links JOIN accounts ON accounts.id = parent_id WHERE child_id = ?").all(id)
+  const children = db.prepare("SELECT accounts.id, accounts.name FROM family_links JOIN accounts ON accounts.id = child_id WHERE parent_id = ?").all(id)
+  const read = (childId) => {
+    const row = db.prepare("SELECT help_requests.*, accounts.name AS parent_name FROM help_requests LEFT JOIN accounts ON accounts.id = parent_id WHERE child_id = ?").get(childId)
+    return row
+      ? {
+          latitude: row.latitude,
+          longitude: row.longitude,
+          accuracy: row.accuracy,
+          createdAt: row.created_at,
+          answer: row.answer,
+          parentName: row.parent_name,
+          shelter: row.shelter ? JSON.parse(row.shelter) : null,
+        }
+      : null
+  }
+  return {
+    parents,
+    children: children.map((child) => ({ ...child, help: read(child.id) })),
+    mine: read(id),
+  }
+}
+function sendHelpState(request, response) {
+  response.set("Cache-Control", "no-store")
+  response.json(helpState(request.account.id))
+}
+const validPoint = (lat, lng) =>
+  Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+
+app.get("/api/help", requireSession, sendHelpState)
+app.post("/api/family/code", requireSession, (request, response) => {
+  purgeHelp()
+  let code
+  do code = String(randomInt(0, 1000000)).padStart(6, "0")
+  while (db.prepare("SELECT 1 FROM link_codes WHERE code = ?").get(code))
+  db.prepare("INSERT OR REPLACE INTO link_codes (parent_id, code, expires_at) VALUES (?, ?, ?)")
+    .run(request.account.id, code, Date.now() + codeLifetime)
+  response.set("Cache-Control", "no-store")
+  response.json({ code })
+})
+// 番号の当てずっぽうを防ぐため、10分間に5回までです。
+const linkAttempts = new Map()
+app.post("/api/family/link", requireSession, (request, response) => {
+  purgeHelp()
+  const now = Date.now()
+  const recent = (linkAttempts.get(request.account.id) ?? []).filter((time) => time > now - codeLifetime)
+  if (recent.length >= 5) return error(response, 429, "Too many tries. Please wait 10 minutes.")
+  linkAttempts.set(request.account.id, [...recent, now])
+  const code = typeof request.body?.code === "string" ? request.body.code : ""
+  const row = db.prepare("SELECT parent_id FROM link_codes WHERE code = ?").get(code)
+  if (!row || row.parent_id === request.account.id) return error(response, 400, "That code is not valid.")
+  db.prepare("INSERT OR IGNORE INTO family_links (child_id, parent_id) VALUES (?, ?)").run(request.account.id, row.parent_id)
+  db.prepare("DELETE FROM link_codes WHERE parent_id = ?").run(row.parent_id)
+  linkAttempts.delete(request.account.id)
+  sendHelpState(request, response)
+})
+app.post("/api/family/unlink", requireSession, (request, response) => {
+  const other = typeof request.body?.id === "string" ? request.body.id : ""
+  db.prepare("DELETE FROM family_links WHERE (child_id = ? AND parent_id = ?) OR (child_id = ? AND parent_id = ?)")
+    .run(request.account.id, other, other, request.account.id)
+  sendHelpState(request, response)
+})
+app.post("/api/help", requireSession, (request, response) => {
+  purgeHelp()
+  const { latitude, longitude, accuracy } = request.body ?? {}
+  const located = validPoint(latitude, longitude)
+  if (!located && (latitude !== undefined || longitude !== undefined)) return error(response, 400, "That location is not valid.")
+  if (!db.prepare("SELECT 1 FROM family_links WHERE child_id = ?").get(request.account.id))
+    return error(response, 409, "No parent is linked.")
+  if (request.body?.update === true) {
+    // 場所だけの追加。すでに終わった知らせは復活させません。
+    if (located) db.prepare("UPDATE help_requests SET latitude = ?, longitude = ?, accuracy = ? WHERE child_id = ?")
+      .run(latitude, longitude, Number.isFinite(accuracy) ? accuracy : null, request.account.id)
+  } else
+    db.prepare("INSERT OR IGNORE INTO help_requests (child_id, latitude, longitude, accuracy, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(request.account.id, located ? latitude : null, located ? longitude : null, Number.isFinite(accuracy) ? accuracy : null, Date.now())
+  sendHelpState(request, response)
+})
+app.post("/api/help/answer", requireSession, (request, response) => {
+  const { childId, answer, shelter } = request.body ?? {}
+  if (typeof childId !== "string" || !linked(childId, request.account.id)) return error(response, 403, "This child is not linked to you.")
+  if (answer !== "pickup" && answer !== "meet") return error(response, 400, "Choose a valid answer.")
+  const good = shelter && shelterId.test(shelter.id) && validPoint(shelter.lat, shelter.lng) &&
+    [shelter.name, shelter.address].every((text) => typeof text === "string" && text.length <= 200)
+  if ((shelter || answer === "meet") && !good) return error(response, 400, "Choose a valid shelter.")
+  const saved = good ? JSON.stringify({ id: shelter.id, name: shelter.name, address: shelter.address, lat: shelter.lat, lng: shelter.lng }) : null
+  const result = db.prepare("UPDATE help_requests SET answer = ?, parent_id = ?, shelter = ? WHERE child_id = ?")
+    .run(answer, request.account.id, saved, childId)
+  if (!result.changes) return error(response, 404, "This request has already ended.")
+  sendHelpState(request, response)
+})
+app.post("/api/help/end", requireSession, (request, response) => {
+  const childId = request.body?.childId ?? request.account.id
+  if (childId !== request.account.id && !linked(childId, request.account.id)) return error(response, 403, "This child is not linked to you.")
+  db.prepare("DELETE FROM help_requests WHERE child_id = ?").run(childId)
+  sendHelpState(request, response)
 })
 app.use((caught, _request, response, _next) => {
   console.error(caught)

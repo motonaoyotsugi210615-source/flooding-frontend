@@ -1,0 +1,18 @@
+#route-search{padding:18px 20px;color:#183247;font-size:14px;line-height:1.55;border-top:1px solid #dce8ee}
+#route-search .ors-start,#route-search .ors-fields,#route-search label,#route-search [role=group]{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#route-search .ors-start{font-variant-numeric:tabular-nums;margin-bottom:6px}
+#route-search .ors-start button{color:#075584;text-decoration:underline}
+#route-search .ors-fields{margin:15px 0}
+#route-search .ors-fields button,#route-search select{font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border:1px solid #cbdbea;border-radius:8px;background:#fff}
+#route-search [role=group]{gap:5px}
+#route-search .ors-fields button[aria-pressed=true]{background:#e4f3ff;color:#064575;border-color:#4885af}
+#route-search .ors-fields .ors-submit{background:#0b527e;color:white;border-color:#0b527e}
+#route-search :disabled{opacity:.65}
+#route-search .ors-result{display:block;margin:10px 0;color:#104a78}
+#route-search .ors-error{color:#99310d;font-weight:650}
+#route-search .ors-safety{background:#fff7e6;color:#69400f;border-left:3px solid #b47012;padding:10px 14px;margin-top:12px}
+@media(max-width:600px){
+  #route-search{padding:14px}
+  #route-search .ors-fields>*{width:100%}
+  #route-search select,#route-search [role=group] button{flex:1;min-width:0}
+}

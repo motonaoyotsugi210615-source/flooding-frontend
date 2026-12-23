@@ -1,8 +1,19 @@
 import DemoModes from "./DemoModes"
 import Watermark from "./Watermark"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { divIcon, latLng } from "leaflet"
-import type { Map as LeafletMap } from "leaflet"
+import { divIcon, latLng, layerGroup, circleMarker, polyline } from "leaflet"
+import { routeMessage, searchRoute } from "./routing"
+import type { Mode, Result } from "./routing"
+import "./routing.css"
+import ShelterMarkers, { NearestMarkers } from "./ShelterMarkers"
+import { formatMeters, nearestShelters } from "./shelters"
+import { useCrowding } from "./useCrowding"
+import { FamilyLink, KidHelp, ParentAlert } from "./FamilyHelp"
+import { useFamilyHelp } from "./useFamilyHelp"
+import PlanRoute from "./PlanRoute"
+import type { Plan } from "./PlanRoute"
+import type { FloodShelter, NearShelter } from "./shelters"
+import type { Map as LeafletMap, LeafletMouseEvent } from "leaflet"
 import "./leaflet.css"
 import {
   Circle,
@@ -296,6 +307,7 @@ function formatCoordinates({ latitude, longitude }: RegisteredLocation) {
 }
 
 type LatLngTuple = [number, number]
+type LiveStatus = "idle" | "locating" | "failed"
 
 type MapUserPosition = {
   latitude: number
@@ -305,7 +317,7 @@ type MapUserPosition = {
 }
 
 // Illustrative overlays placed on real coordinates around Edogawa, Tokyo.
-// The base map is real; the flood, shelter, traffic and family data are demo.
+// The base map and shelters are real; the flood, traffic and family data are demo.
 const demoFloodZone: LatLngTuple[] = [
   [35.745, 139.842],
   [35.745, 139.862],
@@ -320,7 +332,6 @@ const demoFloodZone: LatLngTuple[] = [
   [35.72, 139.846],
 ]
 const demoFloodWarningPoint: LatLngTuple = [35.716, 139.853]
-const demoShelter: LatLngTuple = [35.692, 139.887]
 const demoTrafficCongested: LatLngTuple[] = [
   [35.706, 139.842],
   [35.704, 139.86],
@@ -332,7 +343,8 @@ const demoTrafficClear: LatLngTuple[] = [
   [35.688, 139.87],
   [35.686, 139.89],
 ]
-const maxRouteDistanceMeters = 15000
+const routeAreas = [demoFloodZone]
+const noShelters: NearShelter[] = []
 
 function escapeHtml(value: string) {
   return value.replace(
@@ -374,6 +386,11 @@ function FloodMap({
   language,
   locationLabel,
   userPosition,
+  signedIn = false,
+  liveStatus = "idle",
+  plan,
+  onPlanClose,
+  planCloseLabel,
 }: {
   large?: boolean
   route?: boolean
@@ -383,6 +400,11 @@ function FloodMap({
   language: Language
   locationLabel: string
   userPosition: MapUserPosition
+  signedIn?: boolean
+  liveStatus?: LiveStatus
+  plan?: Plan
+  onPlanClose?: () => void
+  planCloseLabel?: string
 }) {
   const t = (text: string) => translate(language, text)
   const [map, setMap] = useState<LeafletMap | null>(null)
@@ -393,14 +415,22 @@ function FloodMap({
   const [radarFrames, setRadarFrames] = useState<Array<{ time: number; path: string }>>([])
   const [radarHost, setRadarHost] = useState("")
   const [radarFrame, setRadarFrame] = useState(0)
-  const [radarVisible, setRadarVisible] = useState(true)
+  const [radarVisible, setRadarVisible] = useState(!route)
   const [radarError, setRadarError] = useState(false)
+  // 避難ルート画面では、地図が隠れないように雨雲を閉じた状態で始めます。
+  useEffect(() => setRadarVisible(!route), [route])
   const selectedMember = family.find(
     (member) => member.identifier === selectedFamily,
   )
   const userLatLng: LatLngTuple = [userPosition.latitude, userPosition.longitude]
-  const shelterDistance = latLng(userLatLng).distanceTo(demoShelter)
-  const showRoute = route && shelterDistance <= maxRouteDistanceMeters
+  const [shelters, setShelters] = useState<FloodShelter[]>([])
+  // スタート後は、選んだ経路だけを地図に出します。
+  const [started, setStarted] = useState(false)
+  const nearShelters = useMemo(
+    () =>
+      nearestShelters([userPosition.latitude, userPosition.longitude], shelters),
+    [shelters, userPosition.latitude, userPosition.longitude],
+  )
 
   const youIcon = useMemo(
     () =>
@@ -415,18 +445,6 @@ function FloodMap({
         iconAnchor: [48, 41],
       }),
     [language, userPosition.isDevice],
-  )
-  const shelterIcon = useMemo(
-    () =>
-      divIcon({
-        className: "map-shelter-icon",
-        html: `<span class="map-shelter-pin"><svg width="14" height="14" viewBox="-7 -6 14 13" fill="none" stroke="white" stroke-width="1.5"><path d="m-6 0 6-5 6 5v6H-6Z"/><path d="M-1 6V2h3v4"/></svg></span><span class="map-shelter-label">${escapeHtml(
-          t("Evacuation shelter"),
-        )}</span>`,
-        iconSize: [120, 56],
-        iconAnchor: [60, 17],
-      }),
-    [language],
   )
   const warningIcon = useMemo(
     () =>
@@ -480,6 +498,49 @@ function FloodMap({
   }
 
   return (
+    <>
+    {map && (
+      <ShelterMarkers
+        map={map}
+        latitude={userPosition.latitude}
+        longitude={userPosition.longitude}
+        language={language}
+        onLoad={setShelters}
+        hidden={started}
+      />
+    )}
+    {!route && map && (
+      <NearestMarkers map={map} shelters={nearShelters} language={language} />
+    )}
+    {route && map && plan && (
+      <PlanRoute
+        key={plan.id}
+        map={map}
+        plan={plan}
+        origin={userLatLng}
+        ready={liveStatus === "idle"}
+        locating={liveStatus === "locating"}
+        areas={routeAreas}
+        language={language}
+        onStarted={setStarted}
+        onClose={() => onPlanClose?.()}
+        closeLabel={planCloseLabel}
+      />
+    )}
+    {route && map && !plan && (
+      <RouteSearch
+        key={userLatLng.join(",")}
+        map={map}
+        origin={userLatLng}
+        device={userPosition.isDevice}
+        language={language}
+        shelters={shelters}
+        signedIn={signedIn}
+        liveStatus={liveStatus}
+        started={started}
+        onStarted={setStarted}
+      />
+    )}
     <div className={`flood-map ${large ? "large-map" : ""}`}>
       <MapContainer
         ref={setMap}
@@ -496,7 +557,7 @@ function FloodMap({
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
         />
-        {radarVisible && !radarError && radarHost && radarFrames[radarFrame] && (
+        {radarVisible && !started && !radarError && radarHost && radarFrames[radarFrame] && (
           <TileLayer
             key={radarFrames[radarFrame].time}
             // RainViewer stops at z7. Leaflet scales those tiles over the street map.
@@ -510,7 +571,7 @@ function FloodMap({
         )}
         <ScaleControl position="bottomright" imperial={false} />
         <MapViewSync center={userLatLng} />
-        {layers && (
+        {layers && !started && (
           <>
             <Polygon
               positions={demoFloodZone}
@@ -530,7 +591,7 @@ function FloodMap({
             />
           </>
         )}
-        {trafficView && (
+        {trafficView && !started && (
           <>
             <Polyline
               positions={demoTrafficCongested}
@@ -542,19 +603,6 @@ function FloodMap({
             />
           </>
         )}
-        {showRoute && (
-          <Polyline
-            positions={[userLatLng, demoShelter]}
-            pathOptions={{ color: "#167b9e", weight: 5, dashArray: "9 5" }}
-          />
-        )}
-        <Marker
-          position={demoShelter}
-          icon={shelterIcon}
-          title={t("Evacuation shelter")}
-          keyboard={false}
-          interactive={false}
-        />
         {userPosition.isDevice && userPosition.accuracy !== undefined && (
           <Circle
             center={userLatLng}
@@ -575,7 +623,7 @@ function FloodMap({
           zIndexOffset={1000}
           eventHandlers={{ click: selectYou }}
         />
-        {family
+        {(started ? [] : family)
           .filter((member) => member.mapPosition)
           .map((member) => (
             <Marker
@@ -612,7 +660,7 @@ function FloodMap({
           ))}
       </MapContainer>
       {radarError && radarVisible && <span className="radar-unavailable" role="status">{language === "ja" ? "雨雲レーダー取得不可" : "Radar unavailable"}</span>}
-      {!radarError && radarFrames.length > 0 && radarVisible && (
+      {!radarError && !started && radarFrames.length > 0 && radarVisible && (
         <div className="radar-timeline" aria-label="RainViewer radar timeline">
           {radarFrames.map((frame, index) => {
             const label = new Date(frame.time * 1000).toLocaleTimeString(
@@ -635,7 +683,7 @@ function FloodMap({
         </div>
       )}
       <div className="map-location">
-        {locationLabel}{" "}
+        {t(locationLabel)}{" "}
         <span className="map-demo">{t("Demo flood data")}</span>
       </div>
       <div className="map-controls">
@@ -656,7 +704,7 @@ function FloodMap({
           <Icon name="locate" size={17} />
         </button>
       </div>
-      <div className="map-layer-controls" aria-label={t("Map layers")}>
+      {!started && <div className="map-layer-controls" aria-label={t("Map layers")}>
         <button
           type="button"
           aria-pressed={trafficView}
@@ -681,7 +729,7 @@ function FloodMap({
         >
           {language === "ja" ? "雨雲" : "Rain"}
         </button>
-      </div>
+      </div>}
       {selectedMember && (
         <div className="location-popup family-location-popup" role="status">
           <div className="family-popup-heading">
@@ -728,7 +776,7 @@ function FloodMap({
                 : `Accurate to ±${userPosition.accuracy} m`}
             </span>
           )}
-          <span>{formatDistance(shelterDistance, language)}</span>
+          {nearShelters[0] && <span>{formatDistance(nearShelters[0].meters, language)}</span>}
           {onPlan && <button onClick={onPlan}>
             {t("View evacuation options")} <Icon name="arrow" size={14} />
           </button>}
@@ -741,13 +789,13 @@ function FloodMap({
           </button>
         </div>
       )}
-      {onStartEvacuation && (
+      {!route && onStartEvacuation && (
         <button className="primary-button map-start-evacuation" onClick={onStartEvacuation}>
-          {language === "ja" ? "避難訓練" : "Practice route"}
+          {language === "ja" ? "経路検索" : "Find route"}
           <Icon name="arrow" size={15} />
         </button>
       )}
-      <div className="map-legend">
+      {!started && <div className="map-legend">
         <span>
           <i className="legend-flood" /> {t("Flood warning")}
         </span>
@@ -760,8 +808,9 @@ function FloodMap({
         {family.length > 0 && <span>
           <i className="legend-family" /> {t("Family")}
         </span>}
-      </div>
+      </div>}
     </div>
+    </>
   )
 }
 
@@ -986,7 +1035,14 @@ function Dashboard({
   const demoCoordinates =
     demoLocationCoordinates[currentLocation] ??
     demoLocationCoordinates[japanDemoLocations[0]]
-  const mapUserPosition: MapUserPosition =
+  // 「今すぐ避難」で調べた現在地。この画面で使うだけで、アカウントには保存しません。
+  const [live, setLive] = useState<{ position: MapUserPosition; chosen: string }>()
+  const [liveStatus, setLiveStatus] = useState<LiveStatus>("idle")
+  const livePosition =
+    page === "Evacuation routes" && live?.chosen === currentLocation
+      ? live.position
+      : undefined
+  const mapUserPosition: MapUserPosition = livePosition ?? (
     account.location && currentLocation === registeredLocationLabel
       ? {
           latitude: account.location.latitude,
@@ -998,7 +1054,7 @@ function Dashboard({
           latitude: demoCoordinates[0],
           longitude: demoCoordinates[1],
           isDevice: false,
-        }
+        })
   const [locating, setLocating] = useState(false)
   const [locationError, setLocationError] = useState("")
   const [stage, setStage] = useState("Before a flood")
@@ -1040,7 +1096,65 @@ function Dashboard({
     useState<NotificationPermission | "unsupported">(() =>
       "Notification" in window ? Notification.permission : "unsupported",
     )
-  const [routeStarted, setRouteStarted] = useState(false)
+  const signedIn = account.id !== "demo"
+  const [linking, setLinking] = useState(false)
+  const familyHelp = useFamilyHelp(signedIn, linking)
+  const alerts = familyHelp.state?.children.filter((child) => child.help) ?? []
+  const [plan, setPlan] = useState<Plan>()
+  // 子どもの知らせが届いたら、ほかのページやタブを見ていても気づけるようにします。
+  const alertKey = alerts.map((child) => `${child.id}:${child.help!.createdAt}`).join()
+  useEffect(() => {
+    if (!alertKey) return
+    window.scrollTo({ top: 0 })
+    try {
+      if ("Notification" in window && Notification.permission === "granted")
+        new Notification("MizuAlert", {
+          body: language === "ja" ? "お子さんが助けを求めています" : "Your child needs help",
+        })
+    } catch {
+      // 通知が使えない端末でも、画面の知らせは出ます。
+    }
+  }, [alertKey])
+  function followPlan(next: Plan) {
+    evacuateNow()
+    setPlan(next)
+  }
+  function evacuateNow() {
+    setPlan(undefined)
+    setModal(null)
+    setLive(undefined)
+    setPage("Evacuation routes")
+    window.scrollTo({ top: 0 })
+    if (!("geolocation" in navigator)) {
+      setLiveStatus("failed")
+      return
+    }
+    setLiveStatus("locating")
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setLive({
+          chosen: currentLocation,
+          position: {
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            accuracy: Math.round(coords.accuracy),
+            isDevice: true,
+          },
+        })
+        setLiveStatus("idle")
+      },
+      () => setLiveStatus("failed"),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    )
+  }
+  const helpMode = account.profile !== "standard"
+  function openRouteSearch() {
+    setPlan(undefined)
+    setLiveStatus("idle")
+    setModal(null)
+    setPage("Evacuation routes")
+    requestAnimationFrame(() => document.getElementById("route-search")?.scrollIntoView({ block: "nearest" }))
+  }
   const ja = language === "ja"
   const simplifiedMode =
     account.profile === "accessibility" ||
@@ -1058,10 +1172,11 @@ function Dashboard({
             !(kidsMode && item.label === "Evacuation routes"),
         )
   useEffect(() => {
-    if (!visibleNavItems.some((item) => item.label === page)) {
+    // 保護者が選んだ経路だけは、キッズモードでも開けます。
+    if (!plan && !visibleNavItems.some((item) => item.label === page)) {
       setPage("Overview")
     }
-  }, [page, visibleNavItems])
+  }, [page, visibleNavItems, plan])
   const [distressActive, setDistressActive] = useState(false)
   const rainfallProfiles = [
     {
@@ -1616,7 +1731,7 @@ function Dashboard({
               onClick={() => setModal("location")}
             >
               <Icon name="pin" size={16} />
-              {currentLocation}
+              {t(currentLocation)}
               <Icon name="chevron" size={12} />
             </button>
             <span className="topbar-divider" />
@@ -1643,12 +1758,52 @@ function Dashboard({
             <DemoModes language={language} value={account.profile} onChange={(mode) => {
               if (mode === account.profile) return
               setPage("Overview")
-              setRouteStarted(false)
               setToast("")
               onProfileChange(mode)
             }}/>
             <button className="exit-demo" onClick={onSignOut}>{ja ? "デモを終了" : "Exit demo"}</button>
           </section>}
+          {alerts.map((child) => (
+            <ParentAlert
+              key={child.id}
+              item={child}
+              update={familyHelp.update}
+              language={language}
+              onPlan={(answer, shelter) => {
+                const { latitude, longitude } = child.help!
+                const target = shelter && {
+                  id: shelter.id,
+                  name: shelter.name,
+                  address: shelter.address,
+                  point: [shelter.lat, shelter.lng] as LatLngTuple,
+                }
+                if (answer === "pickup" && (latitude === null || longitude === null)) return
+                followPlan({
+                  id: `${child.id}-${answer}-${Date.now()}`,
+                  child:
+                    answer === "pickup"
+                      ? { name: child.name, point: [latitude!, longitude!] }
+                      : undefined,
+                  shelter: target,
+                })
+              }}
+            />
+          ))}
+          {signedIn && familyHelp.offline && Boolean(familyHelp.state?.children.length) && (
+            <p className="parent-problem" role="alert">
+              {ja ? "サーバーにつながりません。子どもからの知らせが届かないことがあります。" : "The server can't be reached. Alerts from your child may not arrive."}
+            </p>
+          )}
+          {page === "Overview" && !kidsMode && (
+            <button className="evacuate-now" onClick={evacuateNow}>
+              <Icon name="route" size={28} />
+              <span>
+                <strong>{ja ? "今すぐ避難" : "Evacuate now"}</strong>
+                <small>{ja ? "現在地から近い避難所を3か所出します" : "Show the 3 nearest shelters from where you are"}</small>
+              </span>
+              <Icon name="arrow" size={22} />
+            </button>
+          )}
           <div className="page-heading">
             <div>
               {page === "Overview" && (
@@ -1679,11 +1834,13 @@ function Dashboard({
                 {page === "Overview"
                   ? simplifiedMode
                     ? account.profile === "kids"
-                      ? (ja ? "おとなと いっしょに れんしゅうしよう。ほんとうの れんらくは とどきません。" : "Practice with a grown-up. No messages will be sent.")
+                      ? familyHelp.state?.parents.length
+                        ? (ja ? "こまったら「たすけを よぶ」を おしてね。おうちの ひとに しらせるよ。" : "If you need help, press Get help. It alerts your parent.")
+                        : (ja ? "おとなと いっしょに れんしゅうしよう。ほんとうの れんらくは とどきません。" : "Practice with a grown-up. No messages will be sent.")
                       : (ja ? "訓練用の画面です。警報や家族の情報は架空です。" : "Practice only. Warnings and family updates are simulated.")
                     : language === "ja"
-                      ? "警報、避難所、家族の安否は訓練用です。"
-                      : "Alerts, shelter locations and family updates are simulated."
+                      ? "警報と家族の安否は訓練用です。避難所は国土地理院の公開データです。"
+                      : "Alerts and family updates are simulated. Shelters are public data."
                   : page === "My family"
                     ? t("A little reassurance for the people who matter most.")
                     : page === "Flood preparedness"
@@ -1706,8 +1863,7 @@ function Dashboard({
             </div>
           </div>
           {!kidsMode && (page === "Overview" ||
-            page === "Flood map" ||
-            page === "Evacuation routes") && (
+            page === "Flood map") && (
             <div className="warning-banner">
               <div className="warning-symbol">
                 <Icon name="warning" size={23} />
@@ -1879,12 +2035,8 @@ function Dashboard({
                     language={language}
                     locationLabel={currentLocation}
                     userPosition={mapUserPosition}
-                    onPlan={() => setModal("route")}
-                    onStartEvacuation={() => {
-                      setRouteStarted(true)
-                      setPage("Evacuation routes")
-                      setModal("route")
-                    }}
+                    onPlan={openRouteSearch}
+                    onStartEvacuation={openRouteSearch}
                   />
                   <div className="map-footer">
                     <div>
@@ -1898,7 +2050,7 @@ function Dashboard({
                     </div>
                     <button
                       className="outline-button"
-                      onClick={() => setModal("route")}
+                      onClick={openRouteSearch}
                     >
                       {t("Plan evacuation")} <Icon name="arrow" size={15} />
                     </button>
@@ -2004,7 +2156,7 @@ function Dashboard({
                       : t("Evacuation route preview")}
                   </h2>
                 </div>
-                {!kidsMode && <button className="primary-button" onClick={() => setModal("route")}>
+                {!kidsMode && page !== "Evacuation routes" && <button className="primary-button" onClick={openRouteSearch}>
                   {t("Plan evacuation")} <Icon name="arrow" size={16} />
                 </button>}
               </div>
@@ -2012,29 +2164,35 @@ function Dashboard({
                 large
                 family={family}
                 language={language}
-                locationLabel={currentLocation}
+                locationLabel={livePosition ? (ja ? "現在地" : "Your location") : currentLocation}
                 userPosition={mapUserPosition}
+                liveStatus={liveStatus}
                 route={page === "Evacuation routes"}
-                onPlan={kidsMode ? undefined : () => setModal("route")}
-                onStartEvacuation={kidsMode ? undefined : () => {
-                  setRouteStarted(true)
-                  setPage("Evacuation routes")
-                  setModal("route")
-                }}
+                signedIn={signedIn}
+                plan={plan}
+                onPlanClose={() => setPlan(undefined)}
+                planCloseLabel={kidsMode ? (ja ? "もどる" : "Back") : undefined}
+                onPlan={kidsMode ? undefined : openRouteSearch}
+                onStartEvacuation={kidsMode ? undefined : openRouteSearch}
               />
-              <div className="info-note">
+              {page === "Flood map" && <div className="info-note">
                 <Icon name="help" />
-                <p>
-                  {t(
-                    "This is an illustrative map, not live flood or routing data. Follow local authorities and never enter a flooded road.",
-                  )}
-                </p>
-              </div>
+                <p>{t("This is an illustrative map, not live flood or routing data. Follow local authorities and never enter a flooded road.")}</p>
+              </div>}
             </section>
           )}
           {page === "My family" && (
             <div className="family-page">
               {familyCard}
+              <FamilyLink
+                state={familyHelp.state}
+                update={familyHelp.update}
+                offline={familyHelp.offline}
+                signedIn={signedIn}
+                kids={kidsMode}
+                language={language}
+                onLinking={setLinking}
+              />
               <section className="card family-info">
                 <div className="large-symbol">
                   <Icon name="users" size={32} />
@@ -2054,8 +2212,9 @@ function Dashboard({
                 <div className="info-note">
                   <Icon name="shield" size={18} />
                   <p>
-                    Location and family status are simulated in this demo. No
-                    messages are sent and no real locations are shared.
+                    {ja
+                      ? "上の家族の一覧は見本です。実際に場所が届くのは、「子どもとつなぐ」でつないだ保護者だけです。"
+                      : "The family list above is a sample. Real locations are only shared with a parent linked under “Link my child”."}
                   </p>
                 </div>
               </section>
@@ -2204,6 +2363,12 @@ function Dashboard({
               </button>
             </span>
           </footer>
+          {helpMode && (
+            <button className="call-help" onClick={() => setModal("sos")}>
+              <Icon name="phone" size={34} />
+              {kidsMode ? (ja ? "たすけを よぶ" : "Get help") : ja ? "助けをよぶ" : "Call for help"}
+            </button>
+          )}
         </main>
       </div>
       {toast && (
@@ -2222,8 +2387,6 @@ function Dashboard({
           title={
             modal === "location-permission"
               ? t("Share your location?")
-              : modal === "route"
-              ? t("Plan your evacuation")
               : modal === "invite"
                 ? t("Bring your family together")
                 : modal === "warning"
@@ -2232,6 +2395,8 @@ function Dashboard({
                     ? t("Your latest updates")
                     : modal === "settings"
                       ? t("Your preferences")
+                      : modal === "sos"
+                        ? kidsMode ? (ja ? "たすけを よぶ" : "Get help") : ja ? "助けをよぶ" : "Call for help"
                       : modal === "help"
                         ? t("Help & emergency resources")
                         : modal === "location"
@@ -2243,9 +2408,7 @@ function Dashboard({
                               : "Funabori Bridge road closure"
           }
           subtitle={
-            modal === "route"
-              ? t("A little planning makes the next step clearer.")
-              : modal === "invite"
+            modal === "invite"
                 ? t("Add a loved one to your demo family circle.")
                 : undefined
           }
@@ -2255,92 +2418,8 @@ function Dashboard({
               return
             }
             setModal(null)
-            setRouteStarted(false)
           }}
         >
-          {modal === "route" && (
-            <>
-              <div className="route-locations">
-                <div>
-                  <span className="route-origin" />
-                  <div>
-                    <small>{t("FROM")}</small>
-                    <strong>{t("Your current location")}</strong>
-                    <p>{currentLocation} (demo location)</p>
-                  </div>
-                </div>
-                <div>
-                  <Icon name="shield" size={23} />
-                  <div>
-                    <small>{t("TO")}</small>
-                    <strong>Komatsugawa Sakura Hall</strong>
-                    <p>2.6 km away · Demo shelter</p>
-                  </div>
-                </div>
-              </div>
-              <div className="route-option">
-                <span className="recommended">{t("ILLUSTRATIVE ROUTE")}</span>
-                <h3>
-                  {language === "ja"
-                    ? "蔵前橋通り経由"
-                    : "Via Kuramaebashi Street"}
-                </h3>
-                <p>
-                  {language === "ja"
-                    ? "車で約8分 · 3.1 km · サンプル浸水区域を回避"
-                    : "8 min by car · 3.1 km · Avoids demo flood zone"}
-                </p>
-                <div>
-                  <Icon name="check" size={16} /> Head east on Richards Blvd
-                </div>
-                <div>
-                  <Icon name="check" size={16} /> Continue to Northgate Blvd
-                </div>
-                <div>
-                  <Icon name="check" size={16} /> Arrive at the community center
-                </div>
-              </div>
-              <div className="route-traffic">
-                <h4>{t("Lower-traffic routes")}</h4>
-                {trafficOptions.map((route) => (
-                  <div key={route.name} className="route-traffic-item">
-                    <div>
-                      <strong>{t(route.name)}</strong>
-                      <small>{route.note}</small>
-                    </div>
-                    <span>{route.time}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="info-note warning-note">
-                <Icon name="warning" size={19} />
-                <p>
-                  This route is a demo, not verified navigation. Check official
-                  road conditions and shelter availability. Never drive through
-                  floodwater.
-                </p>
-              </div>
-              <button
-                className="primary-button full-width"
-                onClick={() => {
-                  setRouteStarted(true)
-                  setPage("Evacuation routes")
-                  setModal(null)
-                }}
-              >
-                {routeStarted ? (
-                  <>
-                    <Icon name="check" size={18} />
-                    {t("Route preview selected")}
-                  </>
-                ) : (
-                  <>
-                    {t("Preview this route")} <Icon name="arrow" size={17} />
-                  </>
-                )}
-              </button>
-            </>
-          )}
           {modal === "invite" && (
             <form
               onSubmit={(e) => {
@@ -2471,7 +2550,7 @@ function Dashboard({
               </div>
               <button
                 className="primary-button full-width"
-                onClick={() => setModal("route")}
+                onClick={openRouteSearch}
               >
                 {t("Explore evacuation options")}
                 <Icon name="arrow" size={16} />
@@ -2576,7 +2655,7 @@ function Dashboard({
               </div>
               <button
                 className="primary-button full-width"
-                onClick={() => setModal("route")}
+                onClick={openRouteSearch}
               >
                 View route options
                 <Icon name="arrow" size={16} />
@@ -2702,7 +2781,7 @@ function Dashboard({
                 <div>
                   <strong>{t("Current location")}</strong>
                   <p>
-                    {currentLocation} ·{" "}
+                    {t(currentLocation)} ·{" "}
                     {currentLocation === registeredLocationLabel
                       ? "Registered device location"
                       : "Demo location"}
@@ -2730,6 +2809,54 @@ function Dashboard({
                 <Icon name="arrow" size={17} />
               </button>
             </>
+          )}
+          {modal === "sos" && (
+            <div className="sos">
+              {kidsMode && (
+                <p className="sos-first">
+                  {ja ? "ちかくに おとなが いたら、まず おとなに いってね。" : "If a grown-up is near, tell them first."}
+                </p>
+              )}
+              {kidsMode && (
+                <KidHelp
+                  state={familyHelp.state}
+                  update={familyHelp.update}
+                  language={language}
+                  onMeet={(shelter) =>
+                    followPlan({
+                      id: `meet-${shelter.id}`,
+                      shelter: {
+                        id: shelter.id,
+                        name: shelter.name,
+                        address: shelter.address,
+                        point: [shelter.lat, shelter.lng],
+                      },
+                    })
+                  }
+                />
+              )}
+              <a className="sos-119" href="tel:119">
+                <Icon name="phone" size={34} />
+                <span>
+                  <strong>{kidsMode && ja ? "119に でんわ" : ja ? "119に電話する" : "Call 119"}</strong>
+                  <small>{kidsMode && ja ? "けが・かじ・みずから でられない とき" : ja ? "けが・火事・水で動けないとき" : "Injury, fire, or trapped by water"}</small>
+                </span>
+              </a>
+              <a className="sos-110" href="tel:110">
+                <Icon name="phone" size={28} />
+                <span>
+                  <strong>{kidsMode && ja ? "110に でんわ" : ja ? "110に電話する" : "Call 110"}</strong>
+                  <small>{kidsMode && ja ? "けいさつ" : ja ? "警察" : "Police"}</small>
+                </span>
+              </a>
+              <p>
+                {kidsMode && ja
+                  ? "ほんとうに こまった ときだけ かけてね。いまいる ばしょを つたえよう。"
+                  : ja
+                    ? "本物の119番・110番につながります。つながったら、今いる場所を伝えてください。家族への連絡は自動では送られません。"
+                    : "These call the real emergency services in Japan. Tell them where you are. Your family is not notified automatically."}
+              </p>
+            </div>
           )}
           {modal === "help" && (
             <>
@@ -2809,7 +2936,7 @@ function Dashboard({
                 <Icon name="pin" size={32} />
                 <h3>{language === "ja" ? "周辺の地図を表示" : "Center the map on your location"}</h3>
                 <p>
-                  {language === "ja" ? "現在地をアカウントに保存します。浸水警報、避難所、避難経路はデモ用です。" : "Your location will be saved to your account. Flood warnings, shelters and evacuation routes are simulated."}
+                  {language === "ja" ? "現在地をアカウントに保存します。浸水警報と浸水区域はデモ用です。" : "Your location will be saved to your account. Flood warnings and flood zones are simulated."}
                 </p>
               </div>
               {locationError && (
@@ -2841,7 +2968,7 @@ function Dashboard({
             <>
               <div className="location-detail">
                 <Icon name="pin" size={32} />
-                <h3>{currentLocation}</h3>
+                <h3>{t(currentLocation)}</h3>
                 <p>
                   {registeredLocationLabel
                     ? "Use your registered device location or choose a simulated location in Japan."
@@ -2903,7 +3030,7 @@ function Dashboard({
                   >
                     <Icon name="pin" size={17} />
                     <span>
-                      <strong>{location}</strong>
+                      <strong>{t(location)}</strong>
                       <small>Simulated Japan location</small>
                     </span>
                     {currentLocation === location && (
@@ -2927,5 +3054,344 @@ function Dashboard({
         </Modal>
       )}
     </div>
+  )
+}
+
+function RouteSearch({
+  map,
+  origin,
+  device,
+  language,
+  shelters,
+  signedIn,
+  liveStatus,
+  started,
+  onStarted,
+}: {
+  map: LeafletMap
+  origin: LatLngTuple
+  device: boolean
+  language: Language
+  shelters: FloodShelter[]
+  signedIn: boolean
+  liveStatus: LiveStatus
+  started: boolean
+  onStarted: (started: boolean) => void
+}) {
+  const ja = language === "ja"
+  const [tap, setTap] = useState<LatLngTuple>()
+  const [mode, setMode] = useState<Mode>("foot-walking")
+  const [selection, setSelection] = useState("")
+  const [result, setResult] = useState<Result>()
+  const [busy, setBusy] = useState(false)
+  const locked = useRef(false)
+  const mounted = useRef(false)
+  const start = tap ?? origin
+  const [lat, lng] = start
+  const options = useMemo(
+    () => nearestShelters([lat, lng], shelters),
+    [lat, lng, shelters],
+  )
+  const crowding = useCrowding(
+    options.map((item) => item.id),
+    signedIn,
+  )
+  const shelter = options.find((item) => item.id === selection)
+  // 現在地が分からないまま、別の場所からの経路を出さないようにします。
+  const needsStart = liveStatus !== "idle" && !tap
+  const goal = useMemo(() => (shelter ? [shelter] : noShelters), [shelter])
+  const startedRef = useRef(started)
+  startedRef.current = started
+  const fallback = result?.error === "limit"
+  const path = result?.route
+  const closest = options[0]
+
+  useEffect(() => {
+    mounted.current = true
+    function pick(event: LeafletMouseEvent) {
+      // 移動中にうっかり地図にさわっても、経路が消えないようにします。
+      if (locked.current || startedRef.current) return
+      setTap([event.latlng.lat, event.latlng.lng])
+      setResult(undefined)
+      setSelection("")
+    }
+    map.on("click", pick)
+    return () => {
+      mounted.current = false
+      map.off("click", pick)
+      onStarted(false)
+    }
+  }, [map, onStarted])
+
+  useEffect(() => {
+    if (!started) return
+    map.closePopup()
+    map.getContainer().scrollIntoView({ block: "nearest", behavior: "smooth" })
+  }, [map, started])
+
+  useEffect(() => {
+    const overlay = layerGroup().addTo(map)
+    if (tap) {
+      circleMarker(tap, {
+        radius: 8,
+        weight: 3,
+        color: "white",
+        fillColor: "#075394",
+        fillOpacity: 1,
+        interactive: false,
+      }).addTo(overlay)
+    }
+    if (path || fallback) {
+      const bounds = latLng(lat, lng).toBounds(30)
+      if (path) {
+        const line = polyline(path.path, {
+          color: fallback ? "#6d5c93" : "#0658ac",
+          weight: 5,
+          interactive: false,
+        }).addTo(overlay)
+        bounds.extend(line.getBounds())
+      }
+      if (fallback && closest) {
+        polyline([[lat, lng], closest.point], {
+          color: "#a34019",
+          weight: 3,
+          dashArray: "5 10",
+          interactive: false,
+        }).addTo(overlay)
+        bounds.extend(closest.point)
+      }
+      map.fitBounds(bounds, { padding: [45, 75], maxZoom: 16, animate: false })
+    }
+    return () => {
+      overlay.remove()
+    }
+  }, [map, tap, path, fallback, lat, lng, closest])
+
+  // 検索するのは、ボタンを押したときだけです。
+  async function search(target: FloodShelter, by: Mode) {
+    if (locked.current) return
+    locked.current = true
+    setBusy(true)
+    setSelection(target.id)
+    setMode(by)
+    setResult(undefined)
+    try {
+      const response = await searchRoute(start, target, by, routeAreas)
+      if (!mounted.current) return
+      setResult(response)
+      if (response.route)
+        map.getContainer().scrollIntoView({ block: "nearest", behavior: "smooth" })
+    } finally {
+      locked.current = false
+      if (mounted.current) setBusy(false)
+    }
+  }
+  function evacuate(target: FloodShelter) {
+    if (signedIn && crowding.counts && crowding.mine !== target.id)
+      crowding.choose(target.id)
+    search(target, mode)
+  }
+
+  return (
+    <section
+      id="route-search"
+      aria-label={ja ? "避難経路の検索" : "Route search"}
+    >
+      <NearestMarkers
+        map={map}
+        shelters={needsStart ? noShelters : started ? goal : options}
+        firstNumber={started && shelter ? options.indexOf(shelter) + 1 : 1}
+        language={language}
+        fitFrom={start}
+      />
+      {needsStart ? (
+        <p className="near-wait" role="status">
+          {liveStatus === "locating"
+            ? ja
+              ? "現在地を調べています…"
+              : "Finding your location…"
+            : ja
+              ? "現在地が分かりませんでした。下の地図をタップして、今いる場所を選んでください。"
+              : "We couldn't find your location. Tap the map below to choose where you are."}
+        </p>
+      ) : started && shelter && path ? (
+        <div className="near-started">
+          <span>{ja ? "避難先" : "Going to"}</span>
+          <strong>{shelter.name}</strong>
+          <small>{shelter.address}</small>
+          <p>
+            {mode === "foot-walking" ? (ja ? "徒歩" : "Walk") : ja ? "車" : "Car"}
+            {" · "}{formatMeters(path.meters)}{" · "}
+            {ja ? `約${Math.ceil(path.seconds / 60)}分` : `about ${Math.ceil(path.seconds / 60)} min`}
+          </p>
+          {shelter.note && <small className="near-note">{ja ? "備考：" : "Note: "}{shelter.note}</small>}
+          <button type="button" onClick={() => onStarted(false)}>
+            {ja ? "ほかの避難所を見る" : "See other shelters"}
+          </button>
+        </div>
+      ) : (
+      <>
+      <div className="near-head">
+        <strong>{ja ? "近い避難所" : "Nearest shelters"}</strong>
+        <span>
+          {ja ? "出発地：" : "From: "}
+          {tap
+            ? ja ? "地図で選んだ場所" : "map pin"
+            : device
+              ? ja ? "現在地" : "your location"
+              : ja ? "デモ地点" : "demo location"}
+        </span>
+        {tap && liveStatus !== "failed" && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setTap(undefined)
+              setSelection("")
+              setResult(undefined)
+              map.panTo(origin)
+            }}
+          >
+            {device ? (ja ? "現在地に戻す" : "Use my location") : ja ? "デモ地点に戻す" : "Reset"}
+          </button>
+        )}
+      </div>
+      <div className="near-list" role="group" aria-label={ja ? "避難所" : "Shelter"}>
+        {options.map((item, index) => {
+          const chosen = item.id === shelter?.id
+          return (
+            <div key={item.id} className={`near-card ${chosen ? "chosen" : ""}`}>
+              <strong>{index + 1}. {item.name}</strong>
+              <small>{item.address}</small>
+              <small>{ja ? "直線で" : "Straight line: "}{formatMeters(item.meters)}</small>
+              {item.note && <small className="near-note">{ja ? "備考：" : "Note: "}{item.note}</small>}
+              {crowding.counts && (
+                <small className="near-count">
+                  {ja
+                    ? `このアプリで向かっている人：${crowding.counts[item.id]}人${crowding.mine === item.id ? "（あなたを含む）" : ""}`
+                    : `Heading here in this app: ${crowding.counts[item.id]}${crowding.mine === item.id ? " (including you)" : ""}`}
+                </small>
+              )}
+              <button
+                type="button"
+                className="near-go"
+                disabled={busy || crowding.saving}
+                onClick={() => evacuate(item)}
+              >
+                {busy && chosen
+                  ? ja ? "経路を調べています…" : "Finding a route…"
+                  : ja ? "ここへ避難する" : "Go to this shelter"}
+              </button>
+              {crowding.mine === item.id && (
+                <button
+                  type="button"
+                  className="near-cancel"
+                  disabled={busy || crowding.saving}
+                  onClick={() => {
+                    crowding.choose(null)
+                    setSelection("")
+                    setResult(undefined)
+                  }}
+                >
+                  {ja ? "取り消す" : "Cancel"}
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <div className="near-info" role="status">
+        {crowding.failed && (
+          <p>{ja ? "混雑情報を取得できません。" : "Crowding information is unavailable."}</p>
+        )}
+        {crowding.saveFailed && (
+          <p className="ors-error">{ja ? "避難先を保存できませんでした。もう一度お試しください。" : "Could not save your choice. Please try again."}</p>
+        )}
+        {crowding.mine && !options.some((item) => item.id === crowding.mine) && (
+          <p>
+            {ja ? "ここにない避難所を避難先に選んでいます。" : "You chose a shelter that is not listed here."}{" "}
+            <button type="button" disabled={crowding.saving} onClick={() => crowding.choose(null)}>
+              {ja ? "取り消す" : "Cancel"}
+            </button>
+          </p>
+        )}
+      </div>
+      <div role="status" aria-live="polite">
+        {result?.error && (
+          <p className="ors-error">{routeMessage(result.error, ja)}</p>
+        )}
+        {fallback && (
+          <p>
+            {ja
+              ? "破線は方向の目安だけです。道路・浸水を考慮しないため、たどらないでください。"
+              : "Dashed line shows direction only. It ignores roads and floodwater. Do not follow it."}
+          </p>
+        )}
+        {path && (
+          <strong className="ors-result">
+            {fallback
+              ? ja
+                ? "前回の経路（期限切れ）"
+                : "Previous route (expired)"
+              : result?.cached
+                ? ja
+                  ? "保存済み経路"
+                  : "Cached route"
+                : ja
+                  ? "経路候補"
+                  : "Suggested route"}
+            {" · "}
+            {path.meters < 1000
+              ? Math.round(path.meters) + " m"
+              : (path.meters / 1000).toFixed(2) + " km"}
+            {" · "}
+            {Math.ceil(path.seconds / 60)}
+            {ja ? "分" : " min"} · openrouteservice / HeiGIT
+          </strong>
+        )}
+      </div>
+      {path && !result?.error && (
+        <button type="button" className="near-start" onClick={() => onStarted(true)}>
+          {ja ? "スタート" : "Start"} <Icon name="arrow" size={22} />
+        </button>
+      )}
+      <div className="near-mode" role="group" aria-label={ja ? "移動方法" : "Travel mode"}>
+        {(["foot-walking", "driving-car"] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={value === mode}
+            disabled={busy}
+            onClick={() => {
+              if (value === mode) return
+              if (shelter) search(shelter, value)
+              else setMode(value)
+            }}
+          >
+            {value === "foot-walking" ? (ja ? "徒歩" : "Walk") : ja ? "車" : "Car"}
+          </button>
+        ))}
+      </div>
+      </>
+      )}
+      <p className="ors-safety">
+        {ja
+          ? "浸水した場所には、徒歩でも車でも入らないでください。自治体の指示を優先してください。地図の浸水区域は見本で、実際の状況ではありません。"
+          : "Never walk or drive through floodwater. Follow your city's instructions first. The flood zone on this map is a sample, not real conditions."}
+      </p>
+      <details className="near-details">
+        <summary>{ja ? "くわしく" : "Details"}</summary>
+        <p>
+          {ja
+            ? "地図をタップすると、出発地を変えられます。「ここへ避難する」を押すと、出発地・避難所・浸水区域を経路サービスに送ります。経路は参考情報です。避難所は国土地理院の公開データです。"
+            : "Tap the map to change the start. Choosing a shelter sends the start, shelter and flood zone to the routing service. Routes are suggestions. Shelters are public data."}
+        </p>
+        <p>
+          {ja
+            ? "人数は、ログインして「ここへ避難する」を押した人だけです（3時間まで）。実際の混雑とは違う場合があります。"
+            : "Counts only include signed-in people who chose a shelter in the last 3 hours. Actual crowding may differ."}
+        </p>
+      </details>
+    </section>
   )
 }

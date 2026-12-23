@@ -251,8 +251,8 @@ export default function AuthPage({
                   <p>
                     <strong>{ja ? "訓練用マップ" : "Training map"}</strong>{" "}
                     {ja
-                      ? "浸水・避難所・避難経路は架空です。避難判断には使用しないでください。"
-                      : "Flood zones, shelters and routes are simulated. Do not use this map for evacuation decisions."}
+                      ? "避難所は国土地理院の公開データですが、浸水区域と警報は架空です。避難判断には使用しないでください。"
+                      : "Shelters are public data, but flood zones and warnings are simulated. Do not use this map for evacuation decisions."}
                   </p>
                 </div>
               </section>
@@ -301,8 +301,8 @@ export default function AuthPage({
                 "route",
                 ja ? "避難経路をたどる" : "Trace a practice route",
                 ja
-                  ? "標準またはシニアモードで避難ルートを開き、出発地点から避難所の例まで地図をたどります。家族で集合場所を話し合うきっかけにしてください。"
-                  : "In Standard or Senior mode, follow the example route to a simulated shelter. Use it to start a conversation about where your household would meet.",
+                  ? "標準またはシニアモードで避難ルートを開き、近くの避難所を選んで経路を調べます。家族で集合場所を話し合うきっかけにしてください。"
+                  : "In Standard or Senior mode, choose a nearby shelter and search for a route. Use it to start a conversation about where your household would meet.",
               ],
               [
                 "users",
@@ -397,8 +397,8 @@ export default function AuthPage({
                     ? "地図の情報は実際のものですか？"
                     : "Which parts of the map are real?",
                   ja
-                    ? "背景地図はOpenStreetMap、雨雲レーダーはRainViewerのデータです。浸水エリア、警報、避難所、避難経路は訓練用です。避難判断には使用しないでください。"
-                    : "OpenStreetMap supplies the base map and RainViewer supplies rainfall radar when available. Flood zones, warnings, shelters and routes are simulated. Do not use them for evacuation decisions.",
+                    ? "背景地図はOpenStreetMap、雨雲レーダーはRainViewer、避難所は国土地理院のデータです。浸水エリアと警報は訓練用です。避難判断には使用しないでください。"
+                    : "OpenStreetMap supplies the base map and RainViewer supplies rainfall radar when available. Shelters come from the Geospatial Information Authority of Japan. Flood zones and warnings are simulated. Do not use this map for evacuation decisions.",
                 ],
                 [
                   ja
@@ -556,8 +556,8 @@ export default function AuthPage({
           </p>
           <p>
             {ja
-              ? "警報、避難所、避難経路は訓練用です。"
-              : "Warnings, shelters and evacuation routes are simulated for practice."}
+              ? "警報と浸水区域は訓練用です。避難所は公開データです。"
+              : "Warnings and flood zones are simulated for practice. Shelters are public data."}
           </p>
         </div>
       </aside>
@@ -822,8 +822,8 @@ export default function AuthPage({
             {renderIcon("shield")}
             <p>
               {ja
-                ? "デモはこのブラウザ内で動作します。警報、避難所、家族の位置は訓練用です。"
-                : "The demo stays in this browser. Alerts, shelters and family locations are simulated."}
+                ? "デモはこのブラウザ内で動作します。警報、浸水区域、家族の位置は訓練用です。"
+                : "The demo stays in this browser. Alerts, flood zones and family locations are simulated."}
             </p>
           </div>
         </div>
